@@ -99,3 +99,11 @@ def test_errors_ignored():
 def test_empty_log():
     empty = pd.DataFrame(columns=["ts", "status"])
     assert waste.find_waste(empty).empty
+
+
+def test_duplicates_not_double_counted():
+    # 6 identical long-prompt calls a minute apart: 5 are duplicates, and the
+    # caching rule should not also claim them.
+    records = [call("same q", system=LONG_SYSTEM, in_tok=1700, minutes=i) for i in range(6)]
+    found = waste.find_waste(frame(records))
+    assert set(found.rule) == {"duplicate_calls"}

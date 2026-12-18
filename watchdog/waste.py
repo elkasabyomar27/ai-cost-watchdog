@@ -1,7 +1,9 @@
 """Waste finder: rules that flag spend you could probably avoid.
 
 Each rule takes the call log as a DataFrame and returns a list of Findings,
-with an estimate of the money wasted and a suggested fix. The thresholds below
+with an estimate of the money wasted and a suggested fix. Duplicate calls are
+counted by the duplicate rule only, so the other rules skip them and the
+estimates can be added up without double counting. The thresholds below
 are deliberately simple; tune them for your traffic.
 """
 
@@ -46,8 +48,21 @@ def _ok_calls(df: pd.DataFrame) -> pd.DataFrame:
     return df[df["status"] == "ok"] if "status" in df else df
 
 
-def repeated_long_prefix(df: pd.DataFrame) -> list[Finding]:
+def _duplicate_mask(calls: pd.DataFrame) -> pd.Series:
+    """True for calls that repeat an identical request made within DUPLICATE_WINDOW."""
+    ordered = calls.sort_values("ts")
+    gap = ordered.groupby("request_hash")["ts"].diff()
+    return (gap.notna() & (gap <= DUPLICATE_WINDOW)).reindex(calls.index)
+
+
+def _unique_calls(df: pd.DataFrame) -> pd.DataFrame:
+    """OK calls minus duplicates, so a wasted dollar is only counted by one rule."""
     calls = _ok_calls(df)
+    return calls[~_duplicate_mask(calls)]
+
+
+def repeated_long_prefix(df: pd.DataFrame) -> list[Finding]:
+    calls = _unique_calls(df)
     calls = calls[calls["prefix_tokens"] >= LONG_PREFIX_TOKENS]
     findings = []
     for (feature, _), group in calls.groupby(["feature", "prefix_hash"]):
@@ -84,7 +99,7 @@ def repeated_long_prefix(df: pd.DataFrame) -> list[Finding]:
 
 
 def easy_request_on_expensive_model(df: pd.DataFrame) -> list[Finding]:
-    calls = _ok_calls(df)
+    calls = _unique_calls(df)
     easy = calls[
         (calls["input_tokens"] <= EASY_MAX_INPUT_TOKENS) & (calls["output_tokens"] <= EASY_MAX_OUTPUT_TOKENS)
     ]
@@ -121,9 +136,8 @@ def easy_request_on_expensive_model(df: pd.DataFrame) -> list[Finding]:
 
 
 def duplicate_calls(df: pd.DataFrame) -> list[Finding]:
-    calls = _ok_calls(df).sort_values("ts")
-    gap = calls.groupby("request_hash")["ts"].diff()
-    dups = calls[gap.notna() & (gap <= DUPLICATE_WINDOW)]
+    calls = _ok_calls(df)
+    dups = calls[_duplicate_mask(calls)]
     findings = []
     for (feature, model), group in dups.groupby(["feature", "model"]):
         distinct = group["request_hash"].nunique()

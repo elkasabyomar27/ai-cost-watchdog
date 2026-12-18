@@ -37,6 +37,13 @@ _LOREM = (
 ).split()
 
 
+def simulated_latency_s(model: str, output_tokens: int) -> float:
+    """Fake latency: a fixed start-up cost plus time per output token, slower for big models."""
+    found = lookup(model)
+    slow = found is not None and found[1].tier == "expensive"
+    return (0.25 if slow else 0.08) + output_tokens * (0.0015 if slow else 0.0005)
+
+
 class MockProvider:
     """Returns OpenAI-shaped responses without calling anyone.
 
@@ -58,16 +65,14 @@ class MockProvider:
         input_tokens = estimate_prompt_tokens(messages)
 
         seed = int(hashlib.md5(repr(messages).encode()).hexdigest(), 16)
-        output_tokens = 20 + seed % 380
         max_tokens = body.get("max_tokens") or body.get("max_completion_tokens")
+        spread = max(380, int(int(max_tokens or 0) * 0.9))
+        output_tokens = 20 + seed % spread
         if max_tokens:
             output_tokens = min(output_tokens, int(max_tokens))
 
-        found = lookup(model)
-        slow = found is not None and found[1].tier == "expensive"
-        delay = (0.25 if slow else 0.08) + output_tokens * (0.0015 if slow else 0.0005)
         if self.latency_scale > 0:
-            await asyncio.sleep(delay * self.latency_scale)
+            await asyncio.sleep(simulated_latency_s(model, output_tokens) * self.latency_scale)
 
         last = message_text(messages[-1]) if messages else ""
         words = [w for w in (_LOREM * (output_tokens // len(_LOREM) + 1))][: max(1, output_tokens)]
