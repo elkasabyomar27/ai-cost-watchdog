@@ -3,8 +3,8 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 import pytest
 
-from watchdog import waste
-from watchdog.proxy import build_record
+from cost_watchdog import waste
+from cost_watchdog.proxy import build_record
 
 T0 = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
 LONG_SYSTEM = "You are a support agent. Policy: " + "refunds are allowed within 30 days. " * 200

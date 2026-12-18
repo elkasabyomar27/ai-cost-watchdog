@@ -1,9 +1,9 @@
 from fastapi.testclient import TestClient
 
-from watchdog import db
-from watchdog.pricing import cost_usd
-from watchdog.providers import MockProvider
-from watchdog.proxy import create_app
+from cost_watchdog import db
+from cost_watchdog.pricing import cost_usd
+from cost_watchdog.providers import MockProvider
+from cost_watchdog.proxy import create_app
 
 
 def make_client():
@@ -100,7 +100,7 @@ def test_logging_failure_does_not_break_request(temp_db, monkeypatch):
 
 
 def test_groq_provider_reads_key_from_env(monkeypatch):
-    from watchdog import providers
+    from cost_watchdog import providers
 
     monkeypatch.setenv("WATCHDOG_PROVIDER", "groq")
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
@@ -110,7 +110,7 @@ def test_groq_provider_reads_key_from_env(monkeypatch):
 
 
 def test_groq_provider_without_key_fails_clearly(monkeypatch, tmp_path):
-    from watchdog import providers
+    from cost_watchdog import providers
 
     monkeypatch.setattr(providers, "load_env", lambda: [])
     monkeypatch.setenv("WATCHDOG_PROVIDER", "groq")
@@ -122,7 +122,7 @@ def test_groq_provider_without_key_fails_clearly(monkeypatch, tmp_path):
 
 
 def test_env_loader_does_not_override(tmp_path, monkeypatch):
-    from watchdog.config import load_env
+    from cost_watchdog.config import load_env
 
     f = tmp_path / ".env"
     f.write_text("A_TEST_VAR=from_file\nB_TEST_VAR='quoted'\n# comment\n")

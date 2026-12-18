@@ -11,9 +11,9 @@ import asyncio
 import random
 from datetime import datetime, timedelta, timezone
 
-from watchdog import db
-from watchdog.providers import MockProvider, simulated_latency_s
-from watchdog.proxy import build_record
+from cost_watchdog import db
+from cost_watchdog.providers import MockProvider, simulated_latency_s
+from cost_watchdog.proxy import build_record
 
 from .scenarios import random_call
 

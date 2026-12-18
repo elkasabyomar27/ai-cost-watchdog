@@ -1,6 +1,6 @@
 import pytest
 
-from watchdog.pricing import cost_usd, lookup
+from cost_watchdog.pricing import cost_usd, lookup
 
 
 def test_exact_match():

@@ -87,10 +87,22 @@ def support_chat(rng: random.Random) -> DemoCall:
     )
 
 
+TICKET_SENTENCES = [
+    "Hi team, this started yesterday after we upgraded our plan.",
+    "Three of our users see the same thing on the account page.",
+    "I already tried logging out and back in, and clearing the cache.",
+    "We are on the Team plan with about 40 seats.",
+    "This is blocking our month-end close, so a quick answer would help.",
+    "Screenshot attached, the error code is shown at the top of the page.",
+    "It works on Chrome but not on Safari.",
+    "Can you also confirm whether this affects invoices already sent?",
+    "Thanks for the help so far, the new dashboard is great otherwise.",
+    "Our admin is on holiday, so please reply to me directly.",
+]
+
+
 def _ticket_body(rng: random.Random) -> str:
-    words = ["hi", "team", "since", "yesterday", "the", "account", "page", "keeps", "showing", "my",
-             "invoice", "error", "please", "help", "thanks", "we", "upgraded", "plan", "users", "cannot"]
-    return " ".join(rng.choice(words) for _ in range(rng.randint(60, 180)))
+    return " ".join(rng.sample(TICKET_SENTENCES, rng.randint(3, 7)))
 
 
 def ticket_classifier(rng: random.Random) -> DemoCall:

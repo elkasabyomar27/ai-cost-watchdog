@@ -4,7 +4,7 @@ Point an app at it by changing its base URL to http://localhost:8000/v1 and,
 optionally, sending an ``X-Feature`` header naming the part of the app that
 made the call.
 
-Run:  python -m uvicorn watchdog.proxy:app --port 8000
+Run:  python -m uvicorn cost_watchdog.proxy:app --port 8000
 """
 
 from __future__ import annotations
