@@ -28,9 +28,9 @@ PRICES: dict[str, ModelPrice] = {
     "gpt-3.5-turbo": ModelPrice(0.50, 1.50, "cheap"),
     "o3-mini": ModelPrice(1.10, 4.40, "expensive", "gpt-4o-mini"),
     "o1": ModelPrice(15.00, 60.00, "expensive", "o3-mini"),
-    # Groq-hosted open models (OpenAI-compatible endpoint). Free tier is rate
-    # limited; these are Groq's paid on-demand prices, so the log shows what the
-    # same traffic would cost at scale.
+    # Groq-hosted open models (OpenAI-compatible endpoint). The free tier costs
+    # nothing; these are example on-demand prices so the log shows what the same
+    # traffic would cost on a paid plan. Check Groq's pricing page.
     "openai/gpt-oss-20b": ModelPrice(0.075, 0.30, "cheap"),
     "openai/gpt-oss-120b": ModelPrice(0.15, 0.60, "expensive", "openai/gpt-oss-20b"),
 }

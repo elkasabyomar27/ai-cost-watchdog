@@ -85,7 +85,7 @@ UPSTREAM_BASE_URL=https://api.openai.com/v1
 UPSTREAM_API_KEY=sk-...
 ```
 
-Then use a model that the provider serves, for example `openai/gpt-oss-20b` on Groq. Groq usage is logged at Groq's paid on-demand prices, so the dashboard shows what the same traffic would cost at scale.
+Then use a model that the provider serves, for example `openai/gpt-oss-20b` on Groq. Groq calls are priced at example on-demand rates from the price table, so the dashboard shows what the same traffic would cost on a paid plan. The demo app (`demo/fake_app.py`) sends OpenAI model names, so run it against the mock provider.
 
 ## Waste rules
 
