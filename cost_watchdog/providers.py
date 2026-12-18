@@ -8,6 +8,8 @@ import os
 import time
 import uuid
 from dataclasses import dataclass
+import json
+from collections.abc import AsyncIterator
 from typing import Any, Protocol
 
 import httpx
@@ -25,10 +27,26 @@ class ProviderResult:
     output_tokens: int
 
 
+@dataclass
+class StreamOpen:
+    """The start of a streamed reply: either raw SSE bytes to relay, or an error body."""
+
+    status_code: int
+    chunks: AsyncIterator[bytes] | None = None
+    error_body: dict[str, Any] | None = None
+
+
 class Provider(Protocol):
     name: str
 
     async def chat(self, body: dict[str, Any], headers: dict[str, str]) -> ProviderResult: ...
+
+    async def stream(self, body: dict[str, Any], headers: dict[str, str]) -> StreamOpen: ...
+
+
+def sse(obj: dict[str, Any] | str) -> bytes:
+    data = obj if isinstance(obj, str) else json.dumps(obj)
+    return f"data: {data}\n\n".encode()
 
 
 _LOREM = (
@@ -60,25 +78,60 @@ class MockProvider:
             latency_scale = float(os.environ.get("MOCK_LATENCY_SCALE", "1"))
         self.latency_scale = latency_scale
 
-    async def chat(self, body: dict[str, Any], headers: dict[str, str]) -> ProviderResult:
+    @staticmethod
+    def _plan(body: dict[str, Any]) -> tuple[str, list[dict[str, Any]], int, int]:
         model = body.get("model", "gpt-4o-mini")
         messages = body.get("messages", [])
         input_tokens = estimate_prompt_tokens(messages)
-
         seed = int(hashlib.md5(repr(messages).encode()).hexdigest(), 16)
         max_tokens = body.get("max_tokens") or body.get("max_completion_tokens")
         spread = max(380, int(int(max_tokens or 0) * 0.9))
         output_tokens = 20 + seed % spread
         if max_tokens:
             output_tokens = min(output_tokens, int(max_tokens))
+        return model, messages, input_tokens, output_tokens
 
+    @staticmethod
+    def _content(messages: list[dict[str, Any]], output_tokens: int) -> str:
+        last = message_text(messages[-1]) if messages else ""
+        words = (_LOREM * (output_tokens // len(_LOREM) + 1))[: max(1, output_tokens)]
+        return f"[mock answer to: {last[:60]!r}] " + " ".join(words)
+
+    async def stream(self, body: dict[str, Any], headers: dict[str, str]) -> StreamOpen:
+        model, messages, input_tokens, output_tokens = self._plan(body)
+        content = self._content(messages, output_tokens)
+        include_usage = bool((body.get("stream_options") or {}).get("include_usage"))
+        delay = simulated_latency_s(model, output_tokens) * self.latency_scale
+
+        async def chunks() -> AsyncIterator[bytes]:
+            base = {
+                "id": f"chatcmpl-mock-{uuid.uuid4().hex[:12]}",
+                "object": "chat.completion.chunk",
+                "created": int(time.time()),
+                "model": model,
+            }
+            words = content.split(" ")
+            pieces = [" ".join(words[i : i + 4]) + " " for i in range(0, len(words), 4)]
+            yield sse({**base, "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}]})
+            for piece in pieces:
+                if delay > 0:
+                    await asyncio.sleep(delay / len(pieces))
+                yield sse({**base, "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}]})
+            yield sse({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
+            if include_usage:
+                usage = {"prompt_tokens": input_tokens, "completion_tokens": output_tokens,
+                         "total_tokens": input_tokens + output_tokens}
+                yield sse({**base, "choices": [], "usage": usage})
+            yield sse("[DONE]")
+
+        return StreamOpen(200, chunks())
+
+    async def chat(self, body: dict[str, Any], headers: dict[str, str]) -> ProviderResult:
+        model, messages, input_tokens, output_tokens = self._plan(body)
         if self.latency_scale > 0:
             await asyncio.sleep(simulated_latency_s(model, output_tokens) * self.latency_scale)
 
-        last = message_text(messages[-1]) if messages else ""
-        words = [w for w in (_LOREM * (output_tokens // len(_LOREM) + 1))][: max(1, output_tokens)]
-        content = f"[mock answer to: {last[:60]!r}] " + " ".join(words)
-
+        content = self._content(messages, output_tokens)
         response = {
             "id": f"chatcmpl-mock-{uuid.uuid4().hex[:12]}",
             "object": "chat.completion",
@@ -109,25 +162,59 @@ class OpenAICompatibleProvider:
         api_key: str | None = None,
         timeout: float = 120,
         name: str = "openai",
+        transport: httpx.AsyncBaseTransport | None = None,
     ):
         self.name = name
+        self.transport = transport  # tests inject a fake transport here
         self.base_url = (base_url or os.environ.get("UPSTREAM_BASE_URL", "https://api.openai.com/v1")).rstrip("/")
         self.api_key = api_key or os.environ.get("UPSTREAM_API_KEY") or os.environ.get("OPENAI_API_KEY")
         self.timeout = timeout
 
-    async def chat(self, body: dict[str, Any], headers: dict[str, str]) -> ProviderResult:
+    def _headers(self, headers: dict[str, str]) -> dict[str, str]:
         # Use the server's key if it has one, otherwise pass the caller's key through.
         auth = f"Bearer {self.api_key}" if self.api_key else headers.get("authorization", "")
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            resp = await client.post(
-                f"{self.base_url}/chat/completions",
-                json=body,
-                headers={"Authorization": auth, "Content-Type": "application/json"},
-            )
+        return {"Authorization": auth, "Content-Type": "application/json"}
+
+    def _client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(timeout=self.timeout, transport=self.transport)
+
+    @staticmethod
+    def _json_or_error(resp: httpx.Response) -> dict[str, Any]:
         try:
-            data = resp.json()
+            return resp.json()
         except ValueError:
-            data = {"error": {"message": resp.text[:500], "type": "upstream_error"}}
+            return {"error": {"message": resp.text[:500], "type": "upstream_error"}}
+
+    async def stream(self, body: dict[str, Any], headers: dict[str, str]) -> StreamOpen:
+        client = self._client()
+        try:
+            request = client.build_request(
+                "POST", f"{self.base_url}/chat/completions", json=body, headers=self._headers(headers)
+            )
+            resp = await client.send(request, stream=True)
+        except BaseException:
+            await client.aclose()
+            raise
+        if resp.status_code >= 400:
+            await resp.aread()
+            await resp.aclose()
+            await client.aclose()
+            return StreamOpen(resp.status_code, error_body=self._json_or_error(resp))
+
+        async def chunks() -> AsyncIterator[bytes]:
+            try:
+                async for chunk in resp.aiter_bytes():
+                    yield chunk
+            finally:
+                await resp.aclose()
+                await client.aclose()
+
+        return StreamOpen(resp.status_code, chunks())
+
+    async def chat(self, body: dict[str, Any], headers: dict[str, str]) -> ProviderResult:
+        async with self._client() as client:
+            resp = await client.post(f"{self.base_url}/chat/completions", json=body, headers=self._headers(headers))
+        data = self._json_or_error(resp)
         usage = data.get("usage") or {}
         input_tokens = usage.get("prompt_tokens")
         if input_tokens is None:

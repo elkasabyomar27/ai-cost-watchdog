@@ -65,12 +65,6 @@ def test_unknown_model_logged_with_zero_cost(temp_db):
     assert row.cost_usd == 0
 
 
-def test_stream_rejected(temp_db):
-    resp = chat(make_client(), stream=True)
-    assert resp.status_code == 400
-    assert "Streaming" in resp.json()["error"]["message"]
-
-
 def test_bad_body_rejected(temp_db):
     resp = make_client().post("/v1/chat/completions", json={"model": "gpt-4o"})
     assert resp.status_code == 400

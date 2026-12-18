@@ -27,7 +27,7 @@ your app ──(OpenAI SDK, base_url=proxy)──▶ proxy (FastAPI) ──▶ m
 
 | Part | File | What it does |
 |---|---|---|
-| Proxy | `cost_watchdog/proxy.py` | `POST /v1/chat/completions` and `GET /v1/models`, OpenAI-compatible. Reads the feature tag from the `X-Feature` header. A logging failure never fails the request. |
+| Proxy | `cost_watchdog/proxy.py` | `POST /v1/chat/completions` (normal and streamed) and `GET /v1/models`, OpenAI-compatible. Reads the feature tag from the `X-Feature` header. A logging failure never fails the request. |
 | Providers | `cost_watchdog/providers.py` | `mock` (deterministic fake answers, simulated latency, $0), `groq`, `openai` (any OpenAI-compatible base URL). |
 | Price table | `cost_watchdog/pricing.py` | $ per 1M input/output tokens per model. Dated names like `gpt-4o-2024-08-06` match by longest prefix. Unknown models are logged with cost 0 and status `unknown_model`. |
 | Fingerprints | `cost_watchdog/fingerprint.py` | `prefix_hash` (the system prompt, for the caching rule) and `request_hash` (model + messages + params, for the duplicate rule). |
@@ -69,6 +69,10 @@ client.chat.completions.create(model="gpt-4o-mini", messages=[{"role": "user", "
 ```
 
 You can also tag per call with `extra_headers={"X-Feature": "..."}`. Calls without the header are logged as `untagged`.
+
+### Streaming
+
+`stream=True` works. The proxy relays each server-sent event as it arrives and logs the call when the stream ends. To get exact token counts, it asks the provider for a final usage chunk (`stream_options.include_usage`, or Groq's `x_groq.usage`). It hides that chunk from callers who didn't request it, so they get exactly the stream they asked for. Some streams carry no usage. For those, output tokens are estimated from the streamed text. A stream that never reaches `[DONE]` (for example, because the client disconnected) is logged as `incomplete`.
 
 ## Use a real provider
 
@@ -116,7 +120,6 @@ The 30 tests cover:
 
 ## Limitations
 
-- **No streaming yet:** `stream=true` is rejected with a clear 400.
 - **Chat completions only:** there are no embeddings, images or audio endpoints yet.
 - **Example prices:** the price table holds example list prices. Check your provider's pricing page before trusting the numbers for budgeting.
 - **Estimated token counts:** the mock estimates tokens at about 4 characters per token. Real providers' `usage` numbers are used whenever they are returned.
