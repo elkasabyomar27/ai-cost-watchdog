@@ -12,6 +12,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from .config import load_env
 from .fingerprint import estimate_prompt_tokens, message_text
 from .pricing import lookup
 
@@ -102,9 +103,14 @@ class MockProvider:
 class OpenAICompatibleProvider:
     """Forwards the request unchanged to an OpenAI-compatible API."""
 
-    name = "openai"
-
-    def __init__(self, base_url: str | None = None, api_key: str | None = None, timeout: float = 120):
+    def __init__(
+        self,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        timeout: float = 120,
+        name: str = "openai",
+    ):
+        self.name = name
         self.base_url = (base_url or os.environ.get("UPSTREAM_BASE_URL", "https://api.openai.com/v1")).rstrip("/")
         self.api_key = api_key or os.environ.get("UPSTREAM_API_KEY") or os.environ.get("OPENAI_API_KEY")
         self.timeout = timeout
@@ -130,10 +136,23 @@ class OpenAICompatibleProvider:
         return ProviderResult(resp.status_code, data, int(input_tokens), int(output_tokens))
 
 
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+
+
+def groq_provider() -> OpenAICompatibleProvider:
+    key = os.environ.get("GROQ_API_KEY")
+    if not key:
+        raise RuntimeError("WATCHDOG_PROVIDER=groq needs GROQ_API_KEY (put it in .env)")
+    return OpenAICompatibleProvider(base_url=GROQ_BASE_URL, api_key=key, name="groq")
+
+
 def provider_from_env() -> Provider:
+    load_env()
     kind = os.environ.get("WATCHDOG_PROVIDER", "mock").lower()
     if kind == "mock":
         return MockProvider()
+    if kind == "groq":
+        return groq_provider()
     if kind in ("openai", "upstream"):
         return OpenAICompatibleProvider()
-    raise ValueError(f"Unknown WATCHDOG_PROVIDER={kind!r}; use 'mock' or 'openai'")
+    raise ValueError(f"Unknown WATCHDOG_PROVIDER={kind!r}; use 'mock', 'groq' or 'openai'")

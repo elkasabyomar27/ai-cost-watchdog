@@ -97,3 +97,39 @@ def test_logging_failure_does_not_break_request(temp_db, monkeypatch):
 
     monkeypatch.setattr(db, "insert_call", boom)
     assert chat(make_client()).status_code == 200
+
+
+def test_groq_provider_reads_key_from_env(monkeypatch):
+    from watchdog import providers
+
+    monkeypatch.setenv("WATCHDOG_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    prov = providers.provider_from_env()
+    assert prov.name == "groq"
+    assert prov.base_url == providers.GROQ_BASE_URL
+
+
+def test_groq_provider_without_key_fails_clearly(monkeypatch, tmp_path):
+    from watchdog import providers
+
+    monkeypatch.setattr(providers, "load_env", lambda: [])
+    monkeypatch.setenv("WATCHDOG_PROVIDER", "groq")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    import pytest
+
+    with pytest.raises(RuntimeError, match="GROQ_API_KEY"):
+        providers.provider_from_env()
+
+
+def test_env_loader_does_not_override(tmp_path, monkeypatch):
+    from watchdog.config import load_env
+
+    f = tmp_path / ".env"
+    f.write_text("A_TEST_VAR=from_file\nB_TEST_VAR='quoted'\n# comment\n")
+    monkeypatch.setenv("A_TEST_VAR", "already_set")
+    monkeypatch.delenv("B_TEST_VAR", raising=False)
+    assert load_env(f) == ["B_TEST_VAR"]
+    import os
+
+    assert os.environ["A_TEST_VAR"] == "already_set"
+    assert os.environ["B_TEST_VAR"] == "quoted"
