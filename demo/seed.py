@@ -1,5 +1,8 @@
 """Fill the log with ~14 days of backdated demo traffic, so the dashboard has history.
 
+The last day is today, filled up to the current time, so daily budgets have
+something to show.
+
 Uses the mock provider and the proxy's own record builder, so rows look exactly
 like ones the proxy writes. Run:  python -m demo.seed [--days 14] [--keep]
 """
@@ -21,8 +24,8 @@ from .scenarios import random_call
 async def generate(days: int, seed: int) -> list[db.CallRecord]:
     rng = random.Random(seed)
     mock = MockProvider(latency_scale=0)
-    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
-    start = now - timedelta(days=days)
+    now = datetime.now(timezone.utc)
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days - 1)
     records = []
     for day in range(days):
         # Traffic grows over the period, with quieter weekends.
@@ -32,7 +35,9 @@ async def generate(days: int, seed: int) -> list[db.CallRecord]:
             # Business-hours-weighted timestamps.
             hour = min(23, max(0, int(rng.gauss(14, 3.5))))
             ts = day_start.replace(hour=hour) + timedelta(seconds=rng.randint(0, 3599))
-            call = random_call(rng)
+            call = random_call(rng)  # drawn before the check below, so the sequence doesn't depend on the clock
+            if ts > now:
+                continue
             result = await mock.chat(call.body, {})
             latency = simulated_latency_s(call.body["model"], result.output_tokens) * 1000 * rng.uniform(0.7, 1.6)
             records.append(

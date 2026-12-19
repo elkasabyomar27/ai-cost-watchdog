@@ -134,13 +134,15 @@ if budget_statuses:
     cols = st.columns(min(3, len(budget_statuses)))
     for i, s in enumerate(budget_statuses):
         b = s.budget
-        icon = {"ok": "", "warning": " · warning", "exceeded": " · EXCEEDED"}[s.state]
+        badge = {"ok": ":green-badge[OK]", "warning": ":orange-badge[Warning]", "exceeded": ":red-badge[Exceeded]"}[s.state]
         scope = f"`{b.feature}`" if b.feature else "all features"
         with cols[i % len(cols)].container(border=True):
-            st.markdown(f"**{b.name}**{icon}  \n{scope}, {budgets.ADJECTIVE[b.period]}"
+            st.markdown(f"**{b.name}** {badge}  \n{scope}, {budgets.ADJECTIVE[b.period]}"
                         f"{' · enforced' if b.enforce else ''}")
-            st.progress(min(1.0, s.pct), text=f"{usd(s.spent_usd)} of {usd(b.limit_usd)} ({s.pct:.0%})")
-            st.caption(f"On track for {usd(s.projected_usd)} by the end of the {b.period}.")
+            # Escape $: Streamlit markdown reads $...$ as LaTeX.
+            label = f"{usd(s.spent_usd)} of {usd(b.limit_usd)} ({s.pct:.0%})".replace("$", "\\$")
+            st.progress(min(1.0, s.pct), text=label)
+            st.caption(f"On track for {usd(s.projected_usd)}".replace("$", "\\$") + f" by the end of the {b.period}.")
 
 # ---- Spend per day ----
 st.subheader("Spend per day")
@@ -208,7 +210,7 @@ else:
             a.markdown(f"**{RULE_LABELS.get(row.rule, row.rule)}** in `{row.feature}` ({row.model})  \n{row.title}")
             b.metric("Avoidable", usd(row.est_wasted_usd), label_visibility="visible")
             st.markdown(f"**Fix:** {row.suggestion}")
-            st.caption(f"Example prompt: {row.example}")
+            st.caption(f"Example prompt: {row.example}".replace("$", "\\$"))  # $ would start LaTeX
 
 # ---- Most expensive prompts ----
 st.subheader("Most expensive prompts")

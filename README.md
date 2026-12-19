@@ -150,6 +150,8 @@ python -m cost_watchdog.budgets
 
 The dashboard shows a progress bar per budget for the current day or month.
 
+![Budget status](docs/screenshots/budgets.png)
+
 ## Waste rules
 
 ![Waste finder](docs/screenshots/waste-finder.png)
