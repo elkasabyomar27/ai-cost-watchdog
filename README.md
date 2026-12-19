@@ -1,5 +1,7 @@
 # AI cost watchdog
 
+[![tests](https://github.com/elkasabyomar27/ai-cost-watchdog/actions/workflows/tests.yml/badge.svg)](https://github.com/elkasabyomar27/ai-cost-watchdog/actions/workflows/tests.yml)
+
 A drop-in proxy that shows where your LLM money goes and how much of it you could stop spending.
 
 Point your app at the proxy instead of the AI provider. The proxy forwards every call and logs the model, tokens, latency, cost and feature to SQLite. A dashboard breaks the spend down by day, model and feature. A waste finder flags avoidable patterns and suggests a fix for each:
@@ -167,6 +169,8 @@ The rules don't double count: a duplicate call is charged only to the duplicate 
 ```bash
 python -m pytest
 ```
+
+GitHub Actions runs them on Python 3.11 to 3.13 for every push. The tests need no API key and make no network calls.
 
 The tests cover:
 
