@@ -2,6 +2,7 @@ import json
 
 import httpx
 import openai
+import pytest
 from fastapi.testclient import TestClient
 
 from cost_watchdog import db
@@ -118,3 +119,27 @@ def test_stream_without_usage_estimates_tokens(temp_db):
     row = db.load_calls(temp_db).iloc[0]
     assert row.output_tokens == len("word " * 40) // 4
     assert row.status == "ok"
+
+
+LIMIT_HEADERS = {"retry-after": "7", "x-ratelimit-remaining-tokens": "0", "x-request-id": "secret-ish", "set-cookie": "a=b"}
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_rate_limit_headers_forwarded_on_errors(temp_db, stream):
+    def handler(request):
+        return httpx.Response(429, json={"error": {"message": "slow down"}}, headers=LIMIT_HEADERS)
+
+    resp = TestClient(create_app(_upstream(handler))).post("/v1/chat/completions", json={**BODY, "stream": stream})
+    assert resp.status_code == 429
+    assert resp.headers["retry-after"] == "7"
+    assert resp.headers["x-ratelimit-remaining-tokens"] == "0"
+    assert "x-request-id" not in resp.headers and "set-cookie" not in resp.headers
+
+
+def test_rate_limit_headers_forwarded_on_success(temp_db):
+    def handler(request):
+        body = {"model": "openai/gpt-oss-20b", "choices": [], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
+        return httpx.Response(200, json=body, headers={"x-ratelimit-remaining-requests": "29"})
+
+    resp = TestClient(create_app(_upstream(handler))).post("/v1/chat/completions", json=BODY)
+    assert resp.headers["x-ratelimit-remaining-requests"] == "29"

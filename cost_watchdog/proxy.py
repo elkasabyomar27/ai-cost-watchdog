@@ -146,7 +146,7 @@ def create_app(provider: Provider | None = None) -> FastAPI:
             latency,
             "ok" if ok else "error",
         )
-        return JSONResponse(status_code=result.status_code, content=result.body)
+        return JSONResponse(status_code=result.status_code, content=result.body, headers=result.headers)
 
     return app
 
@@ -182,7 +182,7 @@ async def _stream(prov: Provider, body: dict[str, Any], feature: str, headers: d
         return _error(502, f"Upstream request failed: {exc.__class__.__name__}", "upstream_error")
     if opened.chunks is None:
         _safe_log(body, prov.name, body["model"], feature, 0, 0, (time.perf_counter() - started) * 1000, "error")
-        return JSONResponse(status_code=opened.status_code, content=opened.error_body or {})
+        return JSONResponse(status_code=opened.status_code, content=opened.error_body or {}, headers=opened.headers)
 
     async def relay():
         buf = b""
@@ -228,7 +228,8 @@ async def _stream(prov: Provider, body: dict[str, Any], feature: str, headers: d
             latency = (time.perf_counter() - started) * 1000
             _safe_log(body, prov.name, model, feature, int(input_tokens), int(output_tokens), latency, status)
 
-    return StreamingResponse(relay(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+    return StreamingResponse(relay(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", **opened.headers})
 
 
 def _safe_log(body, provider, model, feature, input_tokens, output_tokens, latency_ms, status) -> None:

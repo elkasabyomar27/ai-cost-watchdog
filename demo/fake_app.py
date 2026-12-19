@@ -42,7 +42,14 @@ def proxy_provider(base_url: str) -> str | None:
 
 
 def retry_after_s(err: RateLimitError, default: float = 10.0) -> float:
-    """Seconds to wait, from Groq's 'Please try again in 7.5s' (or '1m2.5s') message."""
+    """Seconds to wait: the retry-after header the proxy forwards, else Groq's
+    'Please try again in 7.5s' (or '1m2.5s') message."""
+    header = err.response.headers.get("retry-after")
+    try:
+        if header is not None:
+            return float(header) + 0.5
+    except ValueError:
+        pass
     m = re.search(r"try again in (?:(\d+)m)?([\d.]+)(ms|s)", str(err))
     if not m:
         return default

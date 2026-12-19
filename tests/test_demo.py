@@ -47,3 +47,9 @@ def test_to_groq_rewrites_every_scenario():
 
 def test_proxy_provider_unreachable_is_none():
     assert fake_app.proxy_provider("http://127.0.0.1:9/v1") is None
+
+
+def test_retry_after_prefers_header():
+    resp = httpx.Response(429, headers={"retry-after": "4"}, request=httpx.Request("POST", "http://x"))
+    err = openai.RateLimitError("Please try again in 30s", response=resp, body=None)
+    assert fake_app.retry_after_s(err) == 4.5

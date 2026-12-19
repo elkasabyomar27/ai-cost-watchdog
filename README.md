@@ -29,7 +29,7 @@ your app ──(OpenAI SDK, base_url=proxy)──▶ proxy (FastAPI) ──▶ m
 
 | Part | File | What it does |
 |---|---|---|
-| Proxy | `cost_watchdog/proxy.py` | `POST /v1/chat/completions` (normal and streamed) and `GET /v1/models`, OpenAI-compatible. Reads the feature tag from the `X-Feature` header. A logging failure never fails the request. |
+| Proxy | `cost_watchdog/proxy.py` | `POST /v1/chat/completions` (normal and streamed) and `GET /v1/models`, OpenAI-compatible. Reads the feature tag from the `X-Feature` header. Passes the upstream's `retry-after` and `x-ratelimit-*` headers back to the caller. A logging failure never fails the request. |
 | Providers | `cost_watchdog/providers.py` | `mock` (deterministic fake answers, simulated latency, $0), `groq`, `openai` (any OpenAI-compatible base URL). |
 | Price table | `cost_watchdog/pricing.py` | $ per 1M input/output tokens per model. Dated names like `gpt-4o-2024-08-06` match by longest prefix. Unknown models are logged with cost 0 and status `unknown_model`. |
 | Fingerprints | `cost_watchdog/fingerprint.py` | `prefix_hash` (the system prompt, for the caching rule) and `request_hash` (model + messages + params, for the duplicate rule). |
@@ -112,7 +112,7 @@ In Groq mode the app:
 
 - swaps model names for same-tier Groq models (`gpt-4o` and `gpt-4.1` become `openai/gpt-oss-120b`, `gpt-4o-mini` becomes `openai/gpt-oss-20b`), so the waste finder still catches the expensive model doing one-word classification
 - raises `max_tokens` to at least 200 and asks for `reasoning_effort: low`, because gpt-oss spends tokens reasoning before it answers (with `max_tokens=3` the reply comes back empty)
-- sends 15 calls, 3 seconds apart, by default (`--calls`, `--pause`), and when the free tier answers with a rate limit it waits the time Groq names and retries
+- sends 15 calls, 3 seconds apart, by default (`--calls`, `--pause`), and when the free tier answers with a rate limit it waits as long as Groq asks (the `retry-after` header, which the proxy passes through) and retries
 
 Force a mode with `--mode mock` or `--mode groq`.
 

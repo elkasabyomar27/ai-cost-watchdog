@@ -7,7 +7,7 @@ import hashlib
 import os
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 from collections.abc import AsyncIterator
 from typing import Any, Protocol
@@ -25,6 +25,18 @@ class ProviderResult:
     body: dict[str, Any]
     input_tokens: int
     output_tokens: int
+    headers: dict[str, str] = field(default_factory=dict)
+
+
+# Upstream response headers worth passing back to the caller, so its SDK can
+# back off properly (the OpenAI SDKs honor retry-after) and see its quotas.
+FORWARDED_HEADERS = ("retry-after", "retry-after-ms")
+FORWARDED_PREFIXES = ("x-ratelimit-",)
+
+
+def forwarded_headers(headers: httpx.Headers) -> dict[str, str]:
+    return {k: v for k, v in headers.items()
+            if k.lower() in FORWARDED_HEADERS or k.lower().startswith(FORWARDED_PREFIXES)}
 
 
 @dataclass
@@ -34,6 +46,7 @@ class StreamOpen:
     status_code: int
     chunks: AsyncIterator[bytes] | None = None
     error_body: dict[str, Any] | None = None
+    headers: dict[str, str] = field(default_factory=dict)
 
 
 class Provider(Protocol):
@@ -199,7 +212,8 @@ class OpenAICompatibleProvider:
             await resp.aread()
             await resp.aclose()
             await client.aclose()
-            return StreamOpen(resp.status_code, error_body=self._json_or_error(resp))
+            return StreamOpen(resp.status_code, error_body=self._json_or_error(resp),
+                              headers=forwarded_headers(resp.headers))
 
         async def chunks() -> AsyncIterator[bytes]:
             try:
@@ -209,7 +223,7 @@ class OpenAICompatibleProvider:
                 await resp.aclose()
                 await client.aclose()
 
-        return StreamOpen(resp.status_code, chunks())
+        return StreamOpen(resp.status_code, chunks(), headers=forwarded_headers(resp.headers))
 
     async def chat(self, body: dict[str, Any], headers: dict[str, str]) -> ProviderResult:
         async with self._client() as client:
@@ -220,7 +234,8 @@ class OpenAICompatibleProvider:
         if input_tokens is None:
             input_tokens = estimate_prompt_tokens(body.get("messages", []))
         output_tokens = usage.get("completion_tokens") or 0
-        return ProviderResult(resp.status_code, data, int(input_tokens), int(output_tokens))
+        return ProviderResult(resp.status_code, data, int(input_tokens), int(output_tokens),
+                              forwarded_headers(resp.headers))
 
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
