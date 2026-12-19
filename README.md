@@ -4,7 +4,7 @@
 
 **See where your LLM money goes, and what to change to spend less.** A drop-in proxy logs the cost of every AI call; a dashboard breaks it down and points at the waste.
 
-**[Live demo](#deploy-a-free-live-demo)** (link coming soon) <!-- Replace with the Streamlit Community Cloud URL once deployed. --> · no sign-up, runs on simulated traffic
+**[▶ Live demo](https://ai-cost-watchdog.streamlit.app)** · no sign-up, runs on simulated traffic
 
 ![The dashboard in demo mode: KPIs, budgets, spend per day, the waste finder, and filtering to one feature](docs/screenshots/demo.gif)
 
@@ -178,7 +178,7 @@ To host it for free on [Streamlit Community Cloud](https://streamlit.io/cloud):
 3. Pick this repository, branch `master`, and main file path `streamlit_app.py`. Optionally choose a custom subdomain, such as `ai-cost-watchdog`.
 4. Under **Advanced settings**, choose Python 3.12. Leave **Secrets** empty, because the demo needs no key.
 5. Click **Deploy**. The first build installs `requirements.txt` and takes a few minutes. After that, the first visit of each day takes about 5 seconds while the demo log is generated.
-6. Replace the "link coming soon" placeholder at the top of this README with the app's URL.
+6. Put the app's URL in the "Live demo" link at the top of this README. This repo's demo runs at [ai-cost-watchdog.streamlit.app](https://ai-cost-watchdog.streamlit.app).
 
 Community Cloud puts an app to sleep after a stretch without visitors. The next visitor wakes it with one click.
 
