@@ -7,3 +7,4 @@ venv/
 *.db-journal
 .env
 .streamlit/secrets.toml
+budgets.toml

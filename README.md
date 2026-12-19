@@ -8,6 +8,8 @@ Point your app at the proxy instead of the AI provider. The proxy forwards every
 - easy requests sent to an expensive model (fix: a cheaper model)
 - duplicate calls (fix: a response cache)
 
+Budgets add daily or monthly spend limits, in total or per feature, with a webhook alert when one runs low and an optional hard cap.
+
 It runs free out of the box on a **mock provider**. Switch to **Groq** (free tier) or any **OpenAI-compatible API** with one environment variable.
 
 ![Dashboard overview](docs/screenshots/overview.png)
@@ -32,7 +34,8 @@ your app ──(OpenAI SDK, base_url=proxy)──▶ proxy (FastAPI) ──▶ m
 | Price table | `cost_watchdog/pricing.py` | $ per 1M input/output tokens per model. Dated names like `gpt-4o-2024-08-06` match by longest prefix. Unknown models are logged with cost 0 and status `unknown_model`. |
 | Fingerprints | `cost_watchdog/fingerprint.py` | `prefix_hash` (the system prompt, for the caching rule) and `request_hash` (model + messages + params, for the duplicate rule). |
 | Waste finder | `cost_watchdog/waste.py` | Pure functions over the call log. Each finding has an estimated dollar waste and a fix. |
-| Dashboard | `dashboard/app.py` | KPIs, spend per day/model/feature, waste findings, and the most expensive prompts. |
+| Budgets | `cost_watchdog/budgets.py` | Daily/monthly limits from `budgets.toml`, one-time alerts per period, optional enforcement (HTTP 429). |
+| Dashboard | `dashboard/app.py` | KPIs, budget status, spend per day/model/feature, waste findings, and the most expensive prompts. |
 | Demo | `demo/` | `seed.py` writes 14 days of backdated traffic. `fake_app.py` sends live traffic through the proxy with the OpenAI SDK. |
 
 ## Quickstart
@@ -91,6 +94,38 @@ UPSTREAM_API_KEY=sk-...
 
 Then use a model that the provider serves, for example `openai/gpt-oss-20b` on Groq. Groq calls are priced at example on-demand rates from the price table, so the dashboard shows what the same traffic would cost on a paid plan. The demo app (`demo/fake_app.py`) sends OpenAI model names, so run it against the mock provider.
 
+## Budget alerts
+
+Copy `budgets.example.toml` to `budgets.toml` (git-ignored) and set limits:
+
+```toml
+warn_at = 0.8              # warn at 80% of a limit
+
+[[budget]]
+name = "Total daily"
+period = "day"             # or "month"; calendar periods in UTC
+limit_usd = 25
+
+[[budget]]
+name = "Report writer cap"
+feature = "report-writer"  # leave out to cover all features
+period = "day"
+limit_usd = 5
+enforce = true             # block this feature's calls once the limit is used up
+```
+
+After each logged call the proxy checks the budgets in the background. The first time a budget reaches its warning level or its limit in a period, it logs a warning and, if `BUDGET_WEBHOOK_URL` is set (in `.env`), posts `{"text": "..."}` to it, which a Slack incoming webhook accepts. Each alert is sent once per budget, period and level.
+
+With `enforce = true`, once the budget is used up the proxy answers new calls it covers with HTTP 429 (`"type": "budget_exceeded"`) until the period resets. It sends `x-should-retry: false` so the OpenAI SDKs don't retry. Blocked calls are not logged. Enforcement is a soft cap: spend is logged when a call finishes, so calls already in flight (and long streams) can push a budget a little past its limit. If `budgets.toml` is broken, the proxy logs the error and lets calls through.
+
+Check budgets from the command line (this also sends any pending alerts):
+
+```bash
+python -m cost_watchdog.budgets
+```
+
+The dashboard shows a progress bar per budget for the current day or month.
+
 ## Waste rules
 
 ![Waste finder](docs/screenshots/waste-finder.png)
@@ -111,10 +146,12 @@ The rules don't double count: a duplicate call is charged only to the duplicate 
 python -m pytest
 ```
 
-The 30 tests cover:
+The tests cover:
 
 - the price lookup and cost math
-- the proxy end to end against the mock (logged row, cost, feature tag, `max_tokens`, unknown models, rejected streaming, a logging failure not breaking the request, and a call through the real `openai` SDK)
+- the proxy end to end against the mock (logged row, cost, feature tag, `max_tokens`, unknown models, a logging failure not breaking the request, and a call through the real `openai` SDK)
+- streaming: relayed events, exact usage from the final chunk, keeping that chunk only for callers who ask, Groq-style usage, upstream errors, and streams without usage
+- budgets: config parsing and errors, period boundaries (including the December to January rollover), warning/exceeded states, one alert per period, webhook failures, and enforcement in the proxy (429 for covered features only, streaming too, no SDK retries, failing open on a broken config)
 - Groq provider configuration and the `.env` loader
 - each waste rule, firing on crafted bad traffic and staying silent on clean traffic
 
@@ -124,6 +161,7 @@ The 30 tests cover:
 - **Example prices:** the price table holds example list prices. Check your provider's pricing page before trusting the numbers for budgeting.
 - **Estimated token counts:** the mock estimates tokens at about 4 characters per token. Real providers' `usage` numbers are used whenever they are returned.
 - **Not built for scale:** SQLite and a single process suit one app or a team's dev environment, not high-volume production traffic.
-- **Out of scope for now:** budget alerts and team accounts.
+- **Budgets are per proxy:** spend is read from the local SQLite log, so two proxies with separate logs track separate budgets.
+- **Out of scope for now:** team accounts.
 
 To refresh the screenshots, run the dashboard and then `python docs/screenshots/capture.py`.

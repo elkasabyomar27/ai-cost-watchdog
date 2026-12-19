@@ -21,7 +21,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import db
+from . import budgets, db
 from .fingerprint import estimate_prompt_tokens, estimate_tokens, prefix_hash, prefix_text, prompt_preview, request_hash
 from .pricing import PRICES, cost_usd
 from .providers import Provider, provider_from_env
@@ -68,8 +68,30 @@ def build_record(
     )
 
 
-def _error(status: int, message: str, kind: str = "invalid_request_error") -> JSONResponse:
-    return JSONResponse(status_code=status, content={"error": {"message": message, "type": kind}})
+def _error(
+    status: int, message: str, kind: str = "invalid_request_error", headers: dict[str, str] | None = None
+) -> JSONResponse:
+    return JSONResponse(status_code=status, content={"error": {"message": message, "type": kind}}, headers=headers)
+
+
+def _budget_block(feature: str) -> JSONResponse | None:
+    """A 429 if an enforced budget covering this feature is used up. Fails open."""
+    try:
+        status = budgets.blocking_budget(feature)
+    except Exception:  # noqa: BLE001  (a broken budgets file must not take the proxy down)
+        log.exception("Budget check failed; letting the call through")
+        return None
+    if status is None:
+        return None
+    b = status.budget
+    return _error(
+        429,
+        f"Budget '{b.name}' is used up: ${status.spent_usd:,.2f} of ${b.limit_usd:,.2f} "
+        f"{budgets.THIS[b.period]}. Calls for feature '{feature}' are blocked until the {b.period} resets (UTC).",
+        "budget_exceeded",
+        # The OpenAI SDKs retry 429s by default; retrying cannot help until the period resets.
+        headers={"x-should-retry": "false"},
+    )
 
 
 def create_app(provider: Provider | None = None) -> FastAPI:
@@ -96,6 +118,9 @@ def create_app(provider: Provider | None = None) -> FastAPI:
         if not isinstance(body, dict) or not body.get("model") or not isinstance(body.get("messages"), list):
             return _error(400, "Body needs 'model' and a 'messages' list.")
         feature = request.headers.get(FEATURE_HEADER) or DEFAULT_FEATURE
+        blocked = _budget_block(feature)
+        if blocked is not None:
+            return blocked
         prov: Provider = app.state.provider
         if body.get("stream"):
             return await _stream(prov, body, feature, dict(request.headers))
@@ -222,6 +247,11 @@ def _safe_log(body, provider, model, feature, input_tokens, output_tokens, laten
         db.insert_call(record)
     except Exception:  # noqa: BLE001
         log.exception("Failed to log call")
+        return
+    try:
+        budgets.check_in_background()
+    except Exception:  # noqa: BLE001
+        log.exception("Failed to start budget check")
 
 
 app = create_app()

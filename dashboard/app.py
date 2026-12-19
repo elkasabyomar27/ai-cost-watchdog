@@ -15,7 +15,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cost_watchdog import db  # noqa: E402
+from cost_watchdog import budgets, db  # noqa: E402
 from cost_watchdog.waste import find_waste  # noqa: E402
 
 # Validated categorical palette, assigned in fixed order (never by rank).
@@ -121,6 +121,26 @@ k5.metric(
     delta_arrow="off",
     help="Sum of the waste finder's estimates below.",
 )
+
+# ---- Budgets (current UTC day/month, independent of the filters above) ----
+try:
+    budget_statuses = budgets.evaluate(budgets.load())
+except Exception as exc:  # noqa: BLE001
+    st.error(f"Could not read budgets from `{budgets.budgets_path().name}`: {exc}")
+    budget_statuses = []
+if budget_statuses:
+    st.subheader("Budgets")
+    st.caption("Spend in the current UTC day or month, whatever the filters above say.")
+    cols = st.columns(min(3, len(budget_statuses)))
+    for i, s in enumerate(budget_statuses):
+        b = s.budget
+        icon = {"ok": "", "warning": " · warning", "exceeded": " · EXCEEDED"}[s.state]
+        scope = f"`{b.feature}`" if b.feature else "all features"
+        with cols[i % len(cols)].container(border=True):
+            st.markdown(f"**{b.name}**{icon}  \n{scope}, {budgets.ADJECTIVE[b.period]}"
+                        f"{' · enforced' if b.enforce else ''}")
+            st.progress(min(1.0, s.pct), text=f"{usd(s.spent_usd)} of {usd(b.limit_usd)} ({s.pct:.0%})")
+            st.caption(f"On track for {usd(s.projected_usd)} by the end of the {b.period}.")
 
 # ---- Spend per day ----
 st.subheader("Spend per day")

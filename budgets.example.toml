@@ -1,0 +1,26 @@
+# Copy to budgets.toml (git-ignored) and edit. The proxy re-reads it when it changes.
+# Periods are calendar days or months in UTC.
+
+# Alert when spend reaches this share of a limit (0-1).
+warn_at = 0.8
+
+# Whole-app daily budget: alert only.
+[[budget]]
+name = "Total daily"
+period = "day"
+limit_usd = 25
+
+# Whole-app monthly budget.
+[[budget]]
+name = "Total monthly"
+period = "month"
+limit_usd = 500
+
+# A hard cap for one feature: once used up, the proxy answers its calls with
+# HTTP 429 until the period resets. Other features keep working.
+[[budget]]
+name = "Report writer cap"
+feature = "report-writer"
+period = "day"
+limit_usd = 5
+enforce = true
