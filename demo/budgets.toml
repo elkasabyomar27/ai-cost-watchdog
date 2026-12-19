@@ -1,0 +1,21 @@
+# Budgets shown in the hosted demo (demo mode only). Copy budgets.example.toml
+# at the repo root for your own setup.
+warn_at = 0.8
+
+[[budget]]
+name = "Total daily"
+period = "day"
+limit_usd = 1.5
+
+[[budget]]
+name = "Support chat cap"
+feature = "support-chat"
+period = "day"
+limit_usd = 0.6
+enforce = true
+
+[[budget]]
+name = "Report writer monthly"
+feature = "report-writer"
+period = "month"
+limit_usd = 3
