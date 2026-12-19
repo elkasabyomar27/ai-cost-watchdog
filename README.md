@@ -176,11 +176,12 @@ The tests cover:
 
 - the price lookup and cost math
 - the proxy end to end against the mock (logged row, cost, feature tag, `max_tokens`, unknown models, a logging failure not breaking the request, and a call through the real `openai` SDK)
+- proxy failure paths: an unreachable upstream (502), upstream errors passed through and not charged, non-JSON replies, streams that drop midway or never finish, and passing rate-limit headers through
 - streaming: relayed events, exact usage from the final chunk, keeping that chunk only for callers who ask, Groq-style usage, upstream errors, and streams without usage
 - budgets: config parsing and errors, period boundaries (including the December to January rollover), warning/exceeded states, one alert per period, webhook failures, and enforcement in the proxy (429 for covered features only, streaming too, no SDK retries, failing open on a broken config)
 - Groq provider configuration and the `.env` loader
 - each waste rule, firing on crafted bad traffic and staying silent on clean traffic
-- Groq demo mode: model mapping by tier, the `max_tokens` floor, and parsing Groq's rate-limit wait times
+- the demo: Groq model mapping by tier, the `max_tokens` floor, rate-limit wait times, and seeded history that trips every waste rule
 
 ## Limitations
 

@@ -53,3 +53,22 @@ def test_retry_after_prefers_header():
     resp = httpx.Response(429, headers={"retry-after": "4"}, request=httpx.Request("POST", "http://x"))
     err = openai.RateLimitError("Please try again in 30s", response=resp, body=None)
     assert fake_app.retry_after_s(err) == 4.5
+
+
+def test_seed_history_is_backdated_and_finds_waste():
+    import asyncio
+    from datetime import datetime, timezone
+
+    import pandas as pd
+
+    from cost_watchdog.waste import find_waste
+    from demo.seed import generate
+
+    records = asyncio.run(generate(days=2, seed=1))
+    df = pd.DataFrame([r.__dict__ for r in records])
+    df["ts"] = pd.to_datetime(df["ts"], utc=True, format="ISO8601")
+    assert len(df) > 300
+    assert df["ts"].max() <= datetime.now(timezone.utc)
+    assert df["ts"].is_monotonic_increasing
+    assert set(df["feature"]) == {maker(random.Random(0)).feature for maker, _ in scenarios.MIX}
+    assert set(find_waste(df)["rule"]) == {"repeated_long_prompt", "expensive_model_for_easy_task", "duplicate_calls"}
