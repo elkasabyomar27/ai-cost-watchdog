@@ -8,3 +8,5 @@ venv/
 .env
 .streamlit/secrets.toml
 budgets.toml
+.coverage
+htmlcov/
