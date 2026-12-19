@@ -1,6 +1,7 @@
 """AI cost watchdog dashboard.
 
 Run:  python -m streamlit run dashboard/app.py
+Demo mode (seeded data only, safe to host):  WATCHDOG_DEMO=1, or run streamlit_app.py
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cost_watchdog import budgets, db  # noqa: E402
 from cost_watchdog.waste import find_waste  # noqa: E402
+from demo import hosted  # noqa: E402
 
 # Validated categorical palette, assigned in fixed order (never by rank).
 SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
@@ -30,6 +32,13 @@ RULE_LABELS = {
 }
 
 st.set_page_config(page_title="AI cost watchdog", layout="wide")
+
+REPO_URL = "https://github.com/elkasabyomar27/ai-cost-watchdog"
+DEMO = hosted.enabled()
+if DEMO:
+    # Before anything reads the log: switch to seeded demo data and demo budgets.
+    with st.spinner("Generating demo traffic..."):
+        hosted.prepare()
 
 
 @st.cache_data(ttl=10)
@@ -65,7 +74,15 @@ def usd(x: float) -> str:
 df = load()
 
 st.title("AI cost watchdog")
-st.caption(f"Every call through the proxy, priced. Log: `{db.db_path().name}`")
+if DEMO:
+    st.info(
+        f"**Live demo.** Two weeks of simulated traffic from a pretend product with five AI features, "
+        f"three of them wasteful on purpose. No real model is called and no API key is used. "
+        f"[Source and setup on GitHub]({REPO_URL})."
+    )
+    st.caption("Every call through the proxy, priced. Data: generated demo log, refreshed daily.")
+else:
+    st.caption(f"Every call through the proxy, priced. Log: `{db.db_path().name}`")
 
 if df.empty:
     st.info(
