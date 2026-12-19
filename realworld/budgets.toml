@@ -1,0 +1,18 @@
+# Budgets for the real-world run (realworld/run.py). Deliberately tiny so they
+# trigger within one run. Periods are UTC days.
+warn_at = 0.8
+
+# The whole run: alert only (logged by the proxy; no webhook is set).
+[[budget]]
+name = "Run total daily"
+period = "day"
+limit_usd = 0.025
+
+# Reply drafts: a hard cap of three hundredths of a cent, so the proxy starts
+# answering this feature with HTTP 429 after a few calls.
+[[budget]]
+name = "Reply drafts cap"
+feature = "reply-drafter"
+period = "day"
+limit_usd = 0.0003
+enforce = true

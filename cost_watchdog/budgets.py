@@ -188,14 +188,23 @@ CREATE TABLE IF NOT EXISTS budget_alerts (
 """
 
 
+def money(x: float) -> str:
+    """Dollars with enough decimals to be readable: $12.50, $0.0300, $0.00033."""
+    if abs(x) >= 1:
+        return f"${x:,.2f}"
+    if abs(x) >= 0.01 or x == 0:
+        return f"${x:,.4f}"
+    return f"${x:,.6f}".rstrip("0")
+
+
 def message(status: BudgetStatus) -> str:
     b = status.budget
     scope = f"feature `{b.feature}`" if b.feature else "all features"
     label = "EXCEEDED" if status.state == "exceeded" else "WARNING"
     text = (
         f"[AI cost watchdog] Budget {label}: {b.name} ({scope}). "
-        f"Spent ${status.spent_usd:,.2f} of ${b.limit_usd:,.2f} {THIS[b.period]} ({status.pct:.0%}); "
-        f"on track for ${status.projected_usd:,.2f}."
+        f"Spent {money(status.spent_usd)} of {money(b.limit_usd)} {THIS[b.period]} ({status.pct:.0%}); "
+        f"on track for {money(status.projected_usd)}."
     )
     if b.enforce and status.state == "exceeded":
         text += " New calls covered by this budget are being rejected until the period resets."
@@ -276,8 +285,8 @@ def main() -> None:
         return
     for s in evaluate(config):
         b = s.budget
-        print(f"{s.state.upper():<9} {b.name:<28} ${s.spent_usd:>9,.2f} / ${b.limit_usd:,.2f} per {b.period}"
-              f"  ({s.pct:>4.0%}, projected ${s.projected_usd:,.2f}){'  [enforced]' if b.enforce else ''}")
+        print(f"{s.state.upper():<9} {b.name:<28} {money(s.spent_usd):>10} / {money(b.limit_usd)} per {b.period}"
+              f"  ({s.pct:>4.0%}, projected {money(s.projected_usd)}){'  [enforced]' if b.enforce else ''}")
     for text in check_and_alert():
         print("alert sent:", text)
 

@@ -86,7 +86,7 @@ def _budget_block(feature: str) -> JSONResponse | None:
     b = status.budget
     return _error(
         429,
-        f"Budget '{b.name}' is used up: ${status.spent_usd:,.2f} of ${b.limit_usd:,.2f} "
+        f"Budget '{b.name}' is used up: {budgets.money(status.spent_usd)} of {budgets.money(b.limit_usd)} "
         f"{budgets.THIS[b.period]}. Calls for feature '{feature}' are blocked until the {b.period} resets (UTC).",
         "budget_exceeded",
         # The OpenAI SDKs retry 429s by default; retrying cannot help until the period resets.

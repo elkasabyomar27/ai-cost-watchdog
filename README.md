@@ -13,7 +13,9 @@
 - **Budgets:** daily or monthly limits with Slack-style alerts and optional hard caps.
 - **Works with any OpenAI-compatible API:** free mock provider by default, Groq's free tier, or OpenAI.
 
-Built with Python, FastAPI, SQLite, pandas, Streamlit and Plotly. 80 tests run in CI on every push.
+**Real numbers:** on 300 real support messages run through Groq, it found [43% of the spend avoidable](#real-world-run) and its budget cap blocked 53 calls.
+
+Built with Python, FastAPI, SQLite, pandas, Streamlit and Plotly. 97 tests run in CI on every push.
 
 ## Why
 
@@ -37,6 +39,7 @@ your app ──(OpenAI SDK, base_url=proxy)──▶ proxy (FastAPI) ──▶ m
 | Waste finder | `cost_watchdog/waste.py` | Pure functions over the call log. Each finding has an estimated dollar waste and a fix. |
 | Budgets | `cost_watchdog/budgets.py` | Daily/monthly limits from `budgets.toml`, one-time alerts per period, optional enforcement (HTTP 429). |
 | Dashboard | `dashboard/app.py` | KPIs, budget status, spend per day/model/feature, waste findings, and the most expensive prompts. |
+| Real-world run | `realworld/` | A 300-message support pipeline on Groq's free tier with planted waste and a tiny budget; results in `results.json`. |
 | Demo | `demo/` | `seed.py` writes 14 days of backdated traffic, up to now. `fake_app.py` sends live traffic through the proxy with the OpenAI SDK. `hosted.py` is the dashboard's demo mode. |
 
 ![Dashboard overview](docs/screenshots/overview.png)
@@ -103,7 +106,7 @@ UPSTREAM_BASE_URL=https://api.openai.com/v1
 UPSTREAM_API_KEY=sk-...
 ```
 
-Then use a model that the provider serves, for example `openai/gpt-oss-20b` on Groq. Groq calls are priced at example on-demand rates from the price table, so the dashboard shows what the same traffic would cost on a paid plan.
+Then use a model that the provider serves, for example `openai/gpt-oss-20b` on Groq. Groq calls are priced at Groq's listed on-demand rates (from its models page, December 2026), so the dashboard shows what the same traffic would cost on a paid plan.
 
 ### Groq demo mode
 
@@ -161,6 +164,47 @@ The dashboard shows a progress bar per budget for the current day or month.
 
 ![Budget status](docs/screenshots/budgets.png)
 
+## Real-world run
+
+The demo data is simulated, so here are real numbers. `realworld/run.py` runs a small support pipeline over **300 real customer-support messages** from [Banking77](https://github.com/PolyAI-LDN/task-specific-datasets) on Groq's free tier, through the proxy, with three wasteful habits built in on purpose:
+
+| Feature | Model | What it does |
+|---|---|---|
+| `intent-classifier` | gpt-oss-20b | Labels 5 messages per call with one of 77 intents, using a 1,600-token few-shot prompt that it resends on every call (waste: no prompt caching). Every 7th call is sent twice, like a client with a bad retry (waste: duplicates). |
+| `urgency-triage` | gpt-oss-120b | Answers "urgent" or "routine" for one message per batch (waste: an expensive model on an easy task). |
+| `reply-drafter` | gpt-oss-20b | Drafts a reply to one message per batch, under a tiny enforced budget of $0.0003 a day. |
+
+Results of the run on 2026-12-19 (raw numbers in [`realworld/results.json`](realworld/results.json)):
+
+| | |
+|---|---|
+| Calls through the proxy | 135 (68 classify, 60 triage, 7 reply), all successful, none rate-limited |
+| Tokens | 133,345 in, 15,396 out |
+| Cost at Groq's listed prices | **$0.0299** ($0.0001 per message). On the free tier: $0 |
+| Classifier accuracy | 87.5% of the 289 messages it labelled (253 correct). 84.3% of all 300; 11 answers were missing or not a valid intent |
+| Median latency | 790 ms (gpt-oss-20b), 710 ms (gpt-oss-120b) |
+| **Waste found** | **$0.0129, 43% of spend:** repeated 1,614-token prompt sent 60 times ($0.0081), 8 duplicate calls ($0.0031), 60 easy calls on gpt-oss-120b ($0.0017) |
+| Budget enforcement | After 7 reply drafts ($0.000329 against the $0.0003 cap) the proxy answered the next **53 with HTTP 429**. Those calls never reached Groq |
+| Budget alerts | 4, each sent once: warning and exceeded for the reply cap, and for the alert-only $0.025 daily total (the run ended at $0.0299, 119%) |
+
+Notes on the numbers:
+
+- **Prices:** Groq's listed on-demand prices from [its models page](https://console.groq.com/docs/models) on 2026-12-19: gpt-oss-20b $0.17 in / $0.36 out, gpt-oss-120b $0.33 in / $0.71 out, per 1M tokens. Reasoning tokens count as output.
+- **Prompt-caching estimate:** the $0.0081 assumes cached input costs half price, the waste finder's general assumption. Groq lists no cached-input price for these models, so treat it as what caching *would* save where it's offered.
+- **Soft cap:** the reply cap overshot by one call's cost, because spend is logged when a call finishes.
+
+**Reproduce it:**
+
+```bash
+# GROQ_API_KEY in .env (free tier is enough)
+python -m realworld.run              # 300 messages, about 15 minutes
+python -m realworld.run --tickets 50 # a quicker, smaller run
+```
+
+The script downloads the dataset into `realworld/data/` (git-ignored) and checks its SHA-256. It starts its own proxy on port 8020 with a separate log (`realworld/run.db`) and budgets (`realworld/budgets.toml`), and stops it at the end. Calls are paced by Groq's rate-limit headers. This account's free tier allowed 100 requests a day and 8,000 tokens a minute per model. A 300-message run uses about 75 and 60 of those daily requests, so run it at most once a day. The script stops early rather than use the last 5.
+
+**Dataset and license:** Banking77 by PolyAI, from [Casanueva et al., 2020, "Efficient Intent Detection with Dual Sentence Encoders"](https://arxiv.org/abs/2003.04807), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The run uses a fixed random sample of 300 messages from the test split, and one example message per intent from the train split. The data is downloaded at run time, not stored in this repo.
+
 ## Deploy a free live demo
 
 The dashboard has a **demo mode** that is safe to host publicly. It shows two weeks of seeded traffic from a pretend product, generated on the server by the mock provider. It reads no API key, calls no model, and never touches your own call log. The demo log is regenerated once a day (UTC), so "today" and the daily budgets always have data. Demo budgets come from `demo/budgets.toml`.
@@ -202,7 +246,7 @@ The rules don't double count: a duplicate call is charged only to the duplicate 
 python -m pytest
 ```
 
-GitHub Actions runs all 80 on Python 3.11 to 3.13 for every push. The tests need no API key and never reach the internet; upstream providers are faked with `httpx.MockTransport`.
+GitHub Actions runs all 97 on Python 3.11 to 3.13 for every push. The tests need no API key and never reach the internet; upstream providers are faked with `httpx.MockTransport`.
 
 The tests cover:
 
@@ -210,16 +254,17 @@ The tests cover:
 - the proxy end to end against the mock (logged row, cost, feature tag, `max_tokens`, unknown models, a logging failure not breaking the request, and a call through the real `openai` SDK)
 - proxy failure paths: an unreachable upstream (502), upstream errors passed through and not charged, non-JSON replies, streams that drop midway or never finish, and passing rate-limit headers through
 - streaming: relayed events, exact usage from the final chunk, keeping that chunk only for callers who ask, Groq-style usage, upstream errors, and streams without usage
-- budgets: config parsing and errors, period boundaries (including the December to January rollover), warning/exceeded states, one alert per period, webhook failures, and enforcement in the proxy (429 for covered features only, streaming too, no SDK retries, failing open on a broken config)
+- budgets: config parsing and errors, period boundaries (including the December to January rollover), warning/exceeded states, one alert per period, webhook failures, and enforcement in the proxy (429 for covered features only, streaming too, no SDK retries, failing open on a broken config), and readable amounts in alerts for tiny budgets
 - Groq provider configuration and the `.env` loader
 - each waste rule, firing on crafted bad traffic and staying silent on clean traffic
 - the hosted demo: seeding once per day, and the app rendering with network access disabled and no key set
+- the real-world run's offline parts: rate-limit pacing, parsing the classifier's answers, and prompts sized to trip the waste rules
 - the demo app: Groq model mapping by tier, the `max_tokens` floor, rate-limit wait times, and seeded history that trips every waste rule
 
 ## Limitations
 
 - **Chat completions only:** there are no embeddings, images or audio endpoints yet.
-- **Example prices:** the price table holds example list prices. Check your provider's pricing page before trusting the numbers for budgeting.
+- **Prices go stale:** the OpenAI entries in the price table are example list prices, and the Groq entries are Groq's listed prices as of December 2026. Check your provider's pricing page before trusting the numbers for budgeting.
 - **Estimated token counts:** the mock estimates tokens at about 4 characters per token. Real providers' `usage` numbers are used whenever they are returned.
 - **Not built for scale:** SQLite and a single process suit one app or a team's dev environment, not high-volume production traffic.
 - **Budgets are per proxy:** spend is read from the local SQLite log, so two proxies with separate logs track separate budgets.

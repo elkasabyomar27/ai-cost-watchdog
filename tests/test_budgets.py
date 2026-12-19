@@ -216,3 +216,16 @@ def test_proxy_sends_alert_after_logged_call(temp_db, no_budgets, monkeypatch):
     for t in threads:
         t.join(5)
     assert len(sent) == 1 and "Tiny" in sent[0]
+
+
+@pytest.mark.parametrize("x, text", [(1234.5, "$1,234.50"), (0.03, "$0.0300"), (0.00033, "$0.00033"),
+                                     (0.0003, "$0.0003"), (0, "$0.0000")])
+def test_money_keeps_tiny_amounts_readable(x, text):
+    assert budgets.money(x) == text
+
+
+def test_alert_for_tiny_budget_shows_real_numbers(temp_db):
+    add_spend(temp_db, 0.00033)
+    status = budgets.evaluate(budgets.parse("[[budget]]\nname='Tiny'\nlimit_usd=0.0003"), NOW, temp_db)[0]
+    text = budgets.message(status)
+    assert "$0.00033 of $0.0003" in text and "$0.00 " not in text

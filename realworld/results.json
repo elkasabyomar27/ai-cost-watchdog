@@ -1,0 +1,113 @@
+{
+  "run_started_utc": "2026-12-19T12:31:35+00:00",
+  "dataset": "Banking77 test split (PolyAI, CC BY 4.0), fixed random sample",
+  "tickets": 300,
+  "calls_logged": 135,
+  "calls_ok": 135,
+  "calls_by_status": {
+    "ok": 135
+  },
+  "input_tokens": 133345,
+  "output_tokens": 15396,
+  "cost_usd_at_groq_list_prices": 0.029866,
+  "cost_usd_on_free_tier": 0.0,
+  "per_feature": [
+    {
+      "feature": "intent-classifier",
+      "model": "openai/gpt-oss-20b",
+      "calls": 68,
+      "input_tokens": 125208,
+      "output_tokens": 13488,
+      "cost_usd": 0.026141
+    },
+    {
+      "feature": "reply-drafter",
+      "model": "openai/gpt-oss-20b",
+      "calls": 7,
+      "input_tokens": 897,
+      "output_tokens": 490,
+      "cost_usd": 0.000329
+    },
+    {
+      "feature": "urgency-triage",
+      "model": "openai/gpt-oss-120b",
+      "calls": 60,
+      "input_tokens": 7240,
+      "output_tokens": 1418,
+      "cost_usd": 0.003396
+    }
+  ],
+  "median_latency_ms": {
+    "openai/gpt-oss-120b": 710.0,
+    "openai/gpt-oss-20b": 790.0
+  },
+  "classifier_accuracy": 0.875,
+  "tickets_labelled": 289,
+  "classifier_correct": 253,
+  "classifier_accuracy_all_tickets": 0.843,
+  "note": "classifier_correct and classifier_accuracy_all_tickets were added after the run: 253 is the only count of 289 that rounds to the recorded 0.875. Unlabelled tickets (11) are ones whose line in the model's answer was missing or not a valid intent.",
+  "waste": [
+    {
+      "rule": "repeated_long_prompt",
+      "feature": "intent-classifier",
+      "model": "openai/gpt-oss-20b",
+      "title": "Same 1,614-token prompt prefix sent 60 times",
+      "est_wasted_usd": 0.008094
+    },
+    {
+      "rule": "duplicate_calls",
+      "feature": "intent-classifier",
+      "model": "openai/gpt-oss-20b",
+      "title": "8 repeat calls with identical requests (8 distinct prompts)",
+      "est_wasted_usd": 0.003129
+    },
+    {
+      "rule": "expensive_model_for_easy_task",
+      "feature": "urgency-triage",
+      "model": "openai/gpt-oss-120b",
+      "title": "60 short requests (avg 121 in / 24 out tokens) sent to openai/gpt-oss-120b",
+      "est_wasted_usd": 0.001655
+    }
+  ],
+  "waste_total_usd": 0.012878,
+  "waste_share": 0.431,
+  "budgets": [
+    {
+      "name": "Run total daily",
+      "feature": null,
+      "period": "day",
+      "limit_usd": 0.025,
+      "enforce": false
+    },
+    {
+      "name": "Reply drafts cap",
+      "feature": "reply-drafter",
+      "period": "day",
+      "limit_usd": 0.0003,
+      "enforce": true
+    }
+  ],
+  "blocked_by_budget": {
+    "reply-drafter": 53
+  },
+  "budget_alerts": [
+    {
+      "budget": "Reply drafts cap",
+      "state": "warning"
+    },
+    {
+      "budget": "Reply drafts cap",
+      "state": "exceeded"
+    },
+    {
+      "budget": "Run total daily",
+      "state": "warning"
+    },
+    {
+      "budget": "Run total daily",
+      "state": "exceeded"
+    }
+  ],
+  "rate_limit_waits": 0,
+  "skipped_for_daily_limit": {}
+}

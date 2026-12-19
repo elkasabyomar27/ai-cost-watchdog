@@ -10,3 +10,4 @@ venv/
 /budgets.toml
 .coverage
 htmlcov/
+realworld/data/
