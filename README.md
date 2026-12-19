@@ -4,6 +4,10 @@
 
 A drop-in proxy that shows where your LLM money goes and how much of it you could stop spending.
 
+**Live demo:** [link coming soon](#deploy-a-free-live-demo) <!-- Replace with the Streamlit Community Cloud URL once deployed. -->
+
+![The dashboard in demo mode: KPIs, budgets, spend per day, the waste finder, and filtering to one feature](docs/screenshots/demo.gif)
+
 Point your app at the proxy instead of the AI provider. The proxy forwards every call and logs the model, tokens, latency, cost and feature to SQLite. A dashboard breaks the spend down by day, model and feature. A waste finder flags avoidable patterns and suggests a fix for each:
 
 - the same long prompt sent over and over (fix: prompt caching)
@@ -38,7 +42,7 @@ your app ──(OpenAI SDK, base_url=proxy)──▶ proxy (FastAPI) ──▶ m
 | Waste finder | `cost_watchdog/waste.py` | Pure functions over the call log. Each finding has an estimated dollar waste and a fix. |
 | Budgets | `cost_watchdog/budgets.py` | Daily/monthly limits from `budgets.toml`, one-time alerts per period, optional enforcement (HTTP 429). |
 | Dashboard | `dashboard/app.py` | KPIs, budget status, spend per day/model/feature, waste findings, and the most expensive prompts. |
-| Demo | `demo/` | `seed.py` writes 14 days of backdated traffic. `fake_app.py` sends live traffic through the proxy with the OpenAI SDK. |
+| Demo | `demo/` | `seed.py` writes 14 days of backdated traffic. `fake_app.py` sends live traffic through the proxy with the OpenAI SDK. `hosted.py` is the dashboard's demo mode. |
 
 ## Quickstart
 
@@ -152,6 +156,27 @@ The dashboard shows a progress bar per budget for the current day or month.
 
 ![Budget status](docs/screenshots/budgets.png)
 
+## Deploy a free live demo
+
+The dashboard has a **demo mode** that is safe to host publicly. It shows two weeks of seeded traffic from a pretend product, generated on the server by the mock provider. It reads no API key, calls no model, and never touches your own call log. The demo log is regenerated once a day (UTC), so "today" and the daily budgets always have data. Demo budgets come from `demo/budgets.toml`.
+
+Try it locally:
+
+```bash
+python -m streamlit run streamlit_app.py      # same as: WATCHDOG_DEMO=1 streamlit run dashboard/app.py
+```
+
+To host it for free on [Streamlit Community Cloud](https://streamlit.io/cloud):
+
+1. Sign in at [share.streamlit.io](https://share.streamlit.io) with the GitHub account that owns this repo.
+2. Click **Create app**, then choose to deploy a public app from GitHub.
+3. Pick this repository, branch `master`, and main file path `streamlit_app.py`. Optionally choose a custom subdomain, such as `ai-cost-watchdog`.
+4. Under **Advanced settings**, choose Python 3.12. Leave **Secrets** empty, because the demo needs no key.
+5. Click **Deploy**. The first build installs `requirements.txt` and takes a few minutes. After that, the first visit of each day takes about 5 seconds while the demo log is generated.
+6. Replace the "link coming soon" placeholder at the top of this README with the app's URL.
+
+Community Cloud puts an app to sleep after a stretch without visitors. The next visitor wakes it with one click.
+
 ## Waste rules
 
 ![Waste finder](docs/screenshots/waste-finder.png)
@@ -183,7 +208,8 @@ The tests cover:
 - budgets: config parsing and errors, period boundaries (including the December to January rollover), warning/exceeded states, one alert per period, webhook failures, and enforcement in the proxy (429 for covered features only, streaming too, no SDK retries, failing open on a broken config)
 - Groq provider configuration and the `.env` loader
 - each waste rule, firing on crafted bad traffic and staying silent on clean traffic
-- the demo: Groq model mapping by tier, the `max_tokens` floor, rate-limit wait times, and seeded history that trips every waste rule
+- the hosted demo: seeding once per day, and the app rendering with network access disabled and no key set
+- the demo app: Groq model mapping by tier, the `max_tokens` floor, rate-limit wait times, and seeded history that trips every waste rule
 
 ## Limitations
 
@@ -194,4 +220,4 @@ The tests cover:
 - **Budgets are per proxy:** spend is read from the local SQLite log, so two proxies with separate logs track separate budgets.
 - **Out of scope for now:** team accounts.
 
-To refresh the screenshots, run the dashboard and then `python docs/screenshots/capture.py`.
+To refresh the screenshots, run the dashboard and then `python docs/screenshots/capture.py`. To re-record the GIF, run `python -m streamlit run streamlit_app.py --client.toolbarMode minimal` and then `python docs/screenshots/record_gif.py`.
