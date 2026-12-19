@@ -92,7 +92,29 @@ UPSTREAM_BASE_URL=https://api.openai.com/v1
 UPSTREAM_API_KEY=sk-...
 ```
 
-Then use a model that the provider serves, for example `openai/gpt-oss-20b` on Groq. Groq calls are priced at example on-demand rates from the price table, so the dashboard shows what the same traffic would cost on a paid plan. The demo app (`demo/fake_app.py`) sends OpenAI model names, so run it against the mock provider.
+Then use a model that the provider serves, for example `openai/gpt-oss-20b` on Groq. Groq calls are priced at example on-demand rates from the price table, so the dashboard shows what the same traffic would cost on a paid plan.
+
+### Groq demo mode
+
+The demo app runs on real Groq models too. Start the proxy with Groq, then run the app as usual:
+
+```bash
+# terminal 1 (GROQ_API_KEY in .env)
+WATCHDOG_PROVIDER=groq python -m uvicorn cost_watchdog.proxy:app --port 8000
+
+# terminal 2
+python -m demo.fake_app            # detects Groq from the proxy's /health
+```
+
+On Windows PowerShell, set the provider with `$env:WATCHDOG_PROVIDER="groq"` first, or put `WATCHDOG_PROVIDER=groq` in `.env`.
+
+In Groq mode the app:
+
+- swaps model names for same-tier Groq models (`gpt-4o` and `gpt-4.1` become `openai/gpt-oss-120b`, `gpt-4o-mini` becomes `openai/gpt-oss-20b`), so the waste finder still catches the expensive model doing one-word classification
+- raises `max_tokens` to at least 200 and asks for `reasoning_effort: low`, because gpt-oss spends tokens reasoning before it answers (with `max_tokens=3` the reply comes back empty)
+- sends 15 calls, 3 seconds apart, by default (`--calls`, `--pause`), and when the free tier answers with a rate limit it waits the time Groq names and retries
+
+Force a mode with `--mode mock` or `--mode groq`.
 
 ## Budget alerts
 
@@ -154,6 +176,7 @@ The tests cover:
 - budgets: config parsing and errors, period boundaries (including the December to January rollover), warning/exceeded states, one alert per period, webhook failures, and enforcement in the proxy (429 for covered features only, streaming too, no SDK retries, failing open on a broken config)
 - Groq provider configuration and the `.env` loader
 - each waste rule, firing on crafted bad traffic and staying silent on clean traffic
+- Groq demo mode: model mapping by tier, the `max_tokens` floor, and parsing Groq's rate-limit wait times
 
 ## Limitations
 

@@ -182,3 +182,27 @@ MIX = [
 def random_call(rng: random.Random) -> DemoCall:
     makers, weights = zip(*MIX)
     return rng.choices(makers, weights=weights)[0](rng)
+
+
+# ---- Groq demo mode ----
+# The scenarios use OpenAI model names. For a real run on Groq's free tier they
+# are swapped for Groq-hosted models of the same tier, so the waste finder still
+# sees an "expensive model" doing easy work.
+GROQ_MODELS = {
+    "gpt-4o": "openai/gpt-oss-120b",
+    "gpt-4.1": "openai/gpt-oss-120b",
+    "gpt-4o-mini": "openai/gpt-oss-20b",
+}
+
+# gpt-oss models reason before answering, and reasoning tokens count against
+# max_tokens: with max_tokens=3 the answer comes back empty.
+GROQ_MIN_MAX_TOKENS = 200
+
+
+def to_groq(call: DemoCall) -> DemoCall:
+    """The same call, rewritten to run on Groq."""
+    body = {**call.body, "model": GROQ_MODELS.get(call.body["model"], call.body["model"])}
+    body["reasoning_effort"] = "low"  # fewer hidden reasoning tokens, cheaper and faster
+    if body.get("max_tokens") is not None:
+        body["max_tokens"] = max(int(body["max_tokens"]), GROQ_MIN_MAX_TOKENS)
+    return DemoCall(call.feature, body)
