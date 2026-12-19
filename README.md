@@ -2,23 +2,18 @@
 
 [![tests](https://github.com/elkasabyomar27/ai-cost-watchdog/actions/workflows/tests.yml/badge.svg)](https://github.com/elkasabyomar27/ai-cost-watchdog/actions/workflows/tests.yml)
 
-A drop-in proxy that shows where your LLM money goes and how much of it you could stop spending.
+**See where your LLM money goes, and what to change to spend less.** A drop-in proxy logs the cost of every AI call; a dashboard breaks it down and points at the waste.
 
-**Live demo:** [link coming soon](#deploy-a-free-live-demo) <!-- Replace with the Streamlit Community Cloud URL once deployed. -->
+**[Live demo](#deploy-a-free-live-demo)** (link coming soon) <!-- Replace with the Streamlit Community Cloud URL once deployed. --> · no sign-up, runs on simulated traffic
 
 ![The dashboard in demo mode: KPIs, budgets, spend per day, the waste finder, and filtering to one feature](docs/screenshots/demo.gif)
 
-Point your app at the proxy instead of the AI provider. The proxy forwards every call and logs the model, tokens, latency, cost and feature to SQLite. A dashboard breaks the spend down by day, model and feature. A waste finder flags avoidable patterns and suggests a fix for each:
+- **Cost per call, per feature:** change one base URL and every call is priced and tagged by the part of your app that made it.
+- **Waste finder:** flags repeated long prompts, expensive models doing easy work, and duplicate calls, each with a dollar estimate and a fix.
+- **Budgets:** daily or monthly limits with Slack-style alerts and optional hard caps.
+- **Works with any OpenAI-compatible API:** free mock provider by default, Groq's free tier, or OpenAI.
 
-- the same long prompt sent over and over (fix: prompt caching)
-- easy requests sent to an expensive model (fix: a cheaper model)
-- duplicate calls (fix: a response cache)
-
-Budgets add daily or monthly spend limits, in total or per feature, with a webhook alert when one runs low and an optional hard cap.
-
-It runs free out of the box on a **mock provider**. Switch to **Groq** (free tier) or any **OpenAI-compatible API** with one environment variable.
-
-![Dashboard overview](docs/screenshots/overview.png)
+Built with Python, FastAPI, SQLite, pandas, Streamlit and Plotly. 80 tests run in CI on every push.
 
 ## Why
 
@@ -42,25 +37,35 @@ your app ──(OpenAI SDK, base_url=proxy)──▶ proxy (FastAPI) ──▶ m
 | Waste finder | `cost_watchdog/waste.py` | Pure functions over the call log. Each finding has an estimated dollar waste and a fix. |
 | Budgets | `cost_watchdog/budgets.py` | Daily/monthly limits from `budgets.toml`, one-time alerts per period, optional enforcement (HTTP 429). |
 | Dashboard | `dashboard/app.py` | KPIs, budget status, spend per day/model/feature, waste findings, and the most expensive prompts. |
-| Demo | `demo/` | `seed.py` writes 14 days of backdated traffic. `fake_app.py` sends live traffic through the proxy with the OpenAI SDK. `hosted.py` is the dashboard's demo mode. |
+| Demo | `demo/` | `seed.py` writes 14 days of backdated traffic, up to now. `fake_app.py` sends live traffic through the proxy with the OpenAI SDK. `hosted.py` is the dashboard's demo mode. |
+
+![Dashboard overview](docs/screenshots/overview.png)
 
 ## Quickstart
+
+Needs Python 3.11 or newer. No API key: everything runs on the free mock provider.
 
 ```bash
 pip install -r requirements.txt
 
-# 1. Load two weeks of demo history (about 6,000 calls)
+# 1. Load two weeks of demo history (about 6,000 calls, ending now)
 python -m demo.seed
 
-# 2. Start the proxy (mock provider: free, no key needed)
+# 2. Turn on budgets (optional): copy the example, then edit the limits
+cp budgets.example.toml budgets.toml          # Windows: copy budgets.example.toml budgets.toml
+python -m cost_watchdog.budgets               # prints each budget's status
+
+# 3. Start the proxy (mock provider: free, no key needed)
 python -m uvicorn cost_watchdog.proxy:app --port 8000
 
-# 3. In another terminal, send live traffic through it
+# 4. In another terminal, send live traffic through it
 python -m demo.fake_app --calls 60
 
-# 4. Open the dashboard
+# 5. Open the dashboard
 python -m streamlit run dashboard/app.py
 ```
+
+Just want to look around? `python -m streamlit run streamlit_app.py` opens the dashboard in [demo mode](#deploy-a-free-live-demo) with nothing to set up beyond `pip install`.
 
 ## Point your own app at it
 
@@ -81,7 +86,7 @@ You can also tag per call with `extra_headers={"X-Feature": "..."}`. Calls witho
 
 ### Streaming
 
-`stream=True` works. The proxy relays each server-sent event as it arrives and logs the call when the stream ends. To get exact token counts, it asks the provider for a final usage chunk (`stream_options.include_usage`, or Groq's `x_groq.usage`). It hides that chunk from callers who didn't request it, so they get exactly the stream they asked for. Some streams carry no usage. For those, output tokens are estimated from the streamed text. A stream that never reaches `[DONE]` (for example, because the client disconnected) is logged as `incomplete`.
+`stream=True` works. The proxy relays each server-sent event as it arrives and logs the call when the stream ends. To get exact token counts, it asks the provider for a final usage chunk (`stream_options.include_usage`, or Groq's `x_groq.usage`). It hides that chunk from callers who didn't request it, so they get exactly the stream they asked for. Some streams carry no usage. For those, output tokens are estimated from the streamed text. A stream that never reaches `[DONE]` (for example, because the client disconnected) is logged as `incomplete`, and one whose upstream connection breaks is logged as `error`. Either way, the tokens that did arrive are counted.
 
 ## Use a real provider
 
@@ -124,7 +129,7 @@ Force a mode with `--mode mock` or `--mode groq`.
 
 ## Budget alerts
 
-Copy `budgets.example.toml` to `budgets.toml` (git-ignored) and set limits:
+Copy `budgets.example.toml` to `budgets.toml` (git-ignored) and set limits. The proxy re-reads the file when it changes, so no restart is needed:
 
 ```toml
 warn_at = 0.8              # warn at 80% of a limit
@@ -197,7 +202,7 @@ The rules don't double count: a duplicate call is charged only to the duplicate 
 python -m pytest
 ```
 
-GitHub Actions runs them on Python 3.11 to 3.13 for every push. The tests need no API key and make no network calls.
+GitHub Actions runs all 80 on Python 3.11 to 3.13 for every push. The tests need no API key and never reach the internet; upstream providers are faked with `httpx.MockTransport`.
 
 The tests cover:
 
