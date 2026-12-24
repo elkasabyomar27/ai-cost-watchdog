@@ -145,7 +145,7 @@ def test_identical_request_is_answered_from_cache(temp_db, autosave_file, first_
 
     paid, saved = db.load_calls(temp_db).itertuples()
     assert paid.request_hash == saved.request_hash
-    assert paid.saved_by is None and paid.cost_usd == cost_usd("gpt-4o", 40, 4)
+    assert pd.isna(paid.saved_by) and paid.cost_usd == cost_usd("gpt-4o", 40, 4)
     assert (saved.saved_by, saved.status, saved.cost_usd) == ("cache", "ok", 0)
     assert saved.would_cost_usd == paid.cost_usd
 

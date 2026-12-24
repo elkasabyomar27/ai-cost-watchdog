@@ -92,6 +92,7 @@ def test_visitors_arriving_together_share_one_seeding(demo_env, monkeypatch):
 
 
 def test_dashboard_without_savings_says_how_to_switch_it_on(temp_db, monkeypatch):
+    import streamlit as st
     from streamlit.testing.v1 import AppTest
 
     from cost_watchdog.proxy import build_record
@@ -99,6 +100,7 @@ def test_dashboard_without_savings_says_how_to_switch_it_on(temp_db, monkeypatch
     monkeypatch.setenv("WATCHDOG_DEMO", "0")
     db.insert_call(build_record(body={"model": "gpt-4o", "messages": []}, provider="mock", model="gpt-4o",
                                 feature="f", input_tokens=10, output_tokens=10, latency_ms=1))
+    st.cache_data.clear()  # the dashboard keeps a loaded log for 10 seconds, here the previous test's
     at = AppTest.from_file(str(ROOT / "dashboard" / "app.py"), default_timeout=120).run()
     assert not at.exception, [e.value for e in at.exception]
     assert any("autosave.example.toml" in i.value for i in at.info)
