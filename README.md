@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/elkasabyomar27/ai-cost-watchdog/actions/workflows/tests.yml/badge.svg)](https://github.com/elkasabyomar27/ai-cost-watchdog/actions/workflows/tests.yml)
 
-**See where your LLM money goes, and what to change to spend less.** A drop-in proxy logs the cost of every AI call; a dashboard breaks it down and points at the waste.
+**See where your LLM money goes, and what to change to spend less.** A drop-in proxy logs the cost of every AI call; a dashboard breaks it down and points at the waste, and optional auto-save fixes some of it for you.
 
 **[▶ Live demo](https://ai-cost-watchdog.streamlit.app)** · no sign-up, runs on simulated traffic
 
@@ -10,12 +10,13 @@
 
 - **Cost per call, per feature:** change one base URL and every call is priced and tagged by the part of your app that made it.
 - **Waste finder:** flags repeated long prompts, expensive models doing easy work, and duplicate calls, each with a dollar estimate and a fix.
+- **Auto-save (opt-in):** answers identical calls from a cache and sends short, easy calls to a cheaper model, then shows the money saved.
 - **Budgets:** daily or monthly limits with Slack-style alerts and optional hard caps.
 - **Works with any OpenAI-compatible API:** free mock provider by default, Groq's free tier, or OpenAI.
 
 **Real numbers:** on 300 real support messages run through Groq, it found [43% of the spend avoidable](#real-world-run) and its budget cap blocked 53 calls.
 
-Built with Python, FastAPI, SQLite, pandas, Streamlit and Plotly. 97 tests run in CI on every push.
+Built with Python, FastAPI, SQLite, pandas, Streamlit and Plotly. 148 tests run in CI on every push.
 
 ## Why
 
@@ -25,7 +26,7 @@ LLM bills grow quietly. One feature resends a 2,000-token system prompt on every
 
 ```
 your app ──(OpenAI SDK, base_url=proxy)──▶ proxy (FastAPI) ──▶ mock | Groq | OpenAI-compatible API
-                                              │
+                                              │  └─ auto-save (opt-in): response cache, cheaper model
                                               ▼
                                         SQLite call log ──▶ waste finder ──▶ dashboard (Streamlit)
 ```
@@ -37,10 +38,11 @@ your app ──(OpenAI SDK, base_url=proxy)──▶ proxy (FastAPI) ──▶ m
 | Price table | `cost_watchdog/pricing.py` | $ per 1M input/output tokens per model. Dated names like `gpt-4o-2024-08-06` match by longest prefix. Unknown models are logged with cost 0 and status `unknown_model`. |
 | Fingerprints | `cost_watchdog/fingerprint.py` | `prefix_hash` (the system prompt, for the caching rule) and `request_hash` (model + messages + params, for the duplicate rule). |
 | Waste finder | `cost_watchdog/waste.py` | Pure functions over the call log. Each finding has an estimated dollar waste and a fix. |
+| Auto-save | `cost_watchdog/autosave.py`, `cache.py` | Opt-in per feature from `autosave.toml`: an in-memory response cache and routing of easy calls to a cheaper model. Each saved call is logged with what it would have cost. |
 | Budgets | `cost_watchdog/budgets.py` | Daily/monthly limits from `budgets.toml`, one-time alerts per period, optional enforcement (HTTP 429). |
-| Dashboard | `dashboard/app.py` | KPIs, budget status, spend per day/model/feature, waste findings, and the most expensive prompts. |
+| Dashboard | `dashboard/app.py` | KPIs, budget status, spend per day/model/feature, money saved, waste findings, and the most expensive prompts. |
 | Real-world run | `realworld/` | A 300-message support pipeline on Groq's free tier with planted waste and a tiny budget; results in `results.json`. |
-| Demo | `demo/` | `seed.py` writes 14 days of backdated traffic, up to now. `fake_app.py` sends live traffic through the proxy with the OpenAI SDK. `hosted.py` is the dashboard's demo mode. |
+| Demo | `demo/` | `seed.py` writes 14 days of backdated traffic, up to now, with auto-save on for the last 5. `fake_app.py` sends live traffic through the proxy with the OpenAI SDK. `hosted.py` is the dashboard's demo mode. |
 
 ![Dashboard overview](docs/screenshots/overview.png)
 
@@ -57,6 +59,7 @@ python -m demo.seed
 # 2. Turn on budgets (optional): copy the example, then edit the limits
 cp budgets.example.toml budgets.toml          # Windows: copy budgets.example.toml budgets.toml
 python -m cost_watchdog.budgets               # prints each budget's status
+cp autosave.example.toml autosave.toml        # optional: switch auto-save on for two demo features
 
 # 3. Start the proxy (mock provider: free, no key needed)
 python -m uvicorn cost_watchdog.proxy:app --port 8000
@@ -164,6 +167,40 @@ The dashboard shows a progress bar per budget for the current day or month.
 
 ![Budget status](docs/screenshots/budgets.png)
 
+## Auto-save
+
+The waste finder tells you what to fix. Auto-save fixes two of the patterns in the proxy. It is off by default. Copy `autosave.example.toml` to `autosave.toml` (git-ignored) and list the features it may touch. The proxy re-reads the file when it changes:
+
+```toml
+[[autosave]]
+feature = "faq-bot"        # required: there is no "all features" switch
+cache = true               # answer identical requests from memory
+cache_minutes = 60         # optional, 60 by default
+
+[[autosave]]
+feature = "ticket-classifier"
+route = true               # send short, easy calls to the cheaper model
+```
+
+**Response cache.** A request with the same `request_hash` (model, messages and parameters) as one answered within `cache_minutes` gets that answer without a provider call. It works for normal and streamed calls, and an answer that arrived one way can be replayed the other way. Only complete, successful answers are stored. If the proxy has no upstream key and passes on each caller's own, callers with different keys never share answers.
+
+**Model routing.** A call to an expensive model goes to its cheaper alternative in the price table (`gpt-4o` → `gpt-4o-mini`) when it is as short as the waste finder's "easy task" rule: about 300 input tokens or fewer, and an answer of 100 tokens or fewer. The proxy can't know an answer's length in advance, so **only calls that set `max_tokens` (or `max_completion_tokens`) to 100 or less are rerouted**. Calls with tools, images, audio, a JSON schema or `n` above 1 are left alone. If the cheaper model returns an error, the proxy sends the call to the model you asked for.
+
+The response says what happened:
+
+| Header | Meaning |
+|---|---|
+| `x-watchdog-cache: hit` | Answered from the cache |
+| `x-watchdog-rerouted: gpt-4o -> gpt-4o-mini` | Answered by the cheaper model (on a cache hit too, if that model wrote the cached answer) |
+
+With the OpenAI SDK, read them through `client.chat.completions.with_raw_response.create(...)`.
+
+Every saved call is logged with its real cost (zero for a cache hit) and what the requested model would have charged for the same tokens. The dashboard shows the difference as **Money saved**: the total, per day and per feature. An existing `watchdog.db` is upgraded automatically.
+
+![Money saved](docs/screenshots/money-saved.png)
+
+Budgets count what was really spent. A used-up enforced budget still blocks a feature's calls, including ones the cache could answer. If `autosave.toml` is broken, the proxy logs the error and makes normal calls.
+
 ## Real-world run
 
 The demo data is simulated, so here are real numbers. `realworld/run.py` runs a small support pipeline over **300 real customer-support messages** from [Banking77](https://github.com/PolyAI-LDN/task-specific-datasets) on Groq's free tier, through the proxy, with three wasteful habits built in on purpose:
@@ -207,7 +244,7 @@ The script downloads the dataset into `realworld/data/` (git-ignored) and checks
 
 ## Deploy a free live demo
 
-The dashboard has a **demo mode** that is safe to host publicly. It shows two weeks of seeded traffic from a pretend product, generated on the server by the mock provider. It reads no API key, calls no model, and never touches your own call log. The demo log is regenerated once a day (UTC), so "today" and the daily budgets always have data. Demo budgets come from `demo/budgets.toml`.
+The dashboard has a **demo mode** that is safe to host publicly. It shows two weeks of seeded traffic from a pretend product, generated on the server by the mock provider. It reads no API key, calls no model, and never touches your own call log. The demo log is regenerated once a day (UTC), so "today" and the daily budgets always have data. Demo budgets come from `demo/budgets.toml`, and auto-save (`demo/autosave.toml`) is on for two features over the last 5 days, so the demo shows both waste and savings.
 
 Try it locally:
 
@@ -232,11 +269,11 @@ Community Cloud puts an app to sleep after a stretch without visitors. The next 
 
 | Rule | Fires when | Estimated waste | Suggested fix |
 |---|---|---|---|
-| Repeated long prompt | A prefix of 1,000+ tokens (the system prompt, or the first message) is sent 5+ times by one feature | Repeats × prefix tokens × input price × 50% (the cached-input discount) | Prompt caching: keep the prefix identical and put the changing part last |
-| Expensive model, easy task | 3+ calls to an expensive-tier model with ≤300 input and ≤100 output tokens | Actual cost minus the cost on the table's cheaper alternative | Route to the cheaper model (e.g. `gpt-4o` → `gpt-4o-mini`) |
-| Duplicate calls | An identical request (same model, messages and parameters) repeats within 60 minutes | Full cost of each repeat | Response cache keyed on the full request; look for retry loops |
+| Repeated long prompt | A prefix of 1,000+ tokens (the system prompt, or the first message) is sent 5+ times by one feature | Repeats × prefix tokens × input price × 50% (the cached-input discount) | Prompt caching: keep the prefix identical and put the changing part last (auto-save doesn't do this one) |
+| Expensive model, easy task | 3+ calls to an expensive-tier model with ≤300 input and ≤100 output tokens | Actual cost minus the cost on the table's cheaper alternative | Route to the cheaper model (e.g. `gpt-4o` → `gpt-4o-mini`), yourself or with auto-save's `route` |
+| Duplicate calls | An identical request (same model, messages and parameters) repeats within 60 minutes | Full cost of each repeat | Response cache keyed on the full request, such as auto-save's `cache`; look for retry loops |
 
-The rules don't double count: a duplicate call is charged only to the duplicate rule, so the findings add up. Thresholds are constants at the top of `waste.py`.
+The rules don't double count: a duplicate call is charged only to the duplicate rule, so the findings add up. Calls answered from auto-save's cache cost nothing and are left out. Thresholds are constants at the top of `waste.py`.
 
 ![Most expensive prompts](docs/screenshots/expensive-prompts.png)
 
@@ -246,7 +283,7 @@ The rules don't double count: a duplicate call is charged only to the duplicate 
 python -m pytest
 ```
 
-GitHub Actions runs all 97 on Python 3.11 to 3.13 for every push. The tests need no API key and never reach the internet; upstream providers are faked with `httpx.MockTransport`.
+GitHub Actions runs all 148 on Python 3.11 to 3.13 for every push. The tests need no API key and never reach the internet; upstream providers are faked with `httpx.MockTransport`.
 
 The tests cover:
 
@@ -255,6 +292,7 @@ The tests cover:
 - proxy failure paths: an unreachable upstream (502), upstream errors passed through and not charged, non-JSON replies, streams that drop midway or never finish, and passing rate-limit headers through
 - streaming: relayed events, exact usage from the final chunk, keeping that chunk only for callers who ask, Groq-style usage, upstream errors, and streams without usage
 - budgets: config parsing and errors, period boundaries (including the December to January rollover), warning/exceeded states, one alert per period, webhook failures, and enforcement in the proxy (429 for covered features only, streaming too, no SDK retries, failing open on a broken config), and readable amounts in alerts for tiny budgets
+- auto-save: off by default and per feature, cache hits in every mix of normal and streamed calls (tool calls included), expiry, errors and broken streams never cached, separate caches for callers with their own keys, which calls count as easy, falling back when the cheaper model fails, logged savings, and upgrading an older log
 - Groq provider configuration and the `.env` loader
 - each waste rule, firing on crafted bad traffic and staying silent on clean traffic
 - the hosted demo: seeding once per day, and the app rendering with network access disabled and no key set
@@ -267,6 +305,12 @@ The tests cover:
 - **Prices go stale:** the OpenAI entries in the price table are example list prices, and the Groq entries are Groq's listed prices as of December 2026. Check your provider's pricing page before trusting the numbers for budgeting.
 - **Estimated token counts:** the mock estimates tokens at about 4 characters per token. Real providers' `usage` numbers are used whenever they are returned.
 - **Not built for scale:** SQLite and a single process suit one app or a team's dev environment, not high-volume production traffic.
+- **The cache repeats answers:** within the time window the same request gets the same answer, even at a high temperature or when a user clicks "regenerate", and even if the answer has since gone out of date. Switch it on only where that is fine. When the proxy uses its own upstream key, all callers and all features with `cache` on share the stored answers (the `user` and `metadata` fields don't separate them).
+- **The cache is simple:** it lives in the proxy's memory (up to 1,000 answers), so a restart empties it and two proxies don't share it. Identical calls that arrive at the same moment all reach the provider. Requests must match exactly, so rewording a question is a miss.
+- **Routing doesn't check quality:** "easy" means short, not simple, and a short question can still be hard. Compare some answers from the cheaper model before switching it on.
+- **Routing misses some easy calls:** without a `max_tokens` of 100 or less a call is not rerouted, even if the waste finder flags it. This includes the demo app's Groq mode, which raises `max_tokens` to 200.
+- **Savings are estimates:** a rerouted call is compared with the requested model's price for the *same* tokens, though that model might have answered at a different length.
+- **Auto-save doesn't fix repeated long prompts,** the largest waste in the demo. That needs the provider's prompt caching.
 - **Budgets are per proxy:** spend is read from the local SQLite log, so two proxies with separate logs track separate budgets.
 - **Out of scope for now:** team accounts.
 

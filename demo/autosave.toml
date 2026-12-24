@@ -1,0 +1,12 @@
+# Auto-save settings for the seeded demo history: switched on for two of the
+# three wasteful features, for the last few days only, so the dashboard shows
+# the waste before and the savings after. Copy autosave.example.toml at the repo
+# root for your own setup.
+
+[[autosave]]
+feature = "faq-bot"
+cache = true
+
+[[autosave]]
+feature = "ticket-classifier"
+route = true

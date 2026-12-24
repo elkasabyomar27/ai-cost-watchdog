@@ -8,12 +8,12 @@ import os
 import time
 import uuid
 from dataclasses import dataclass, field
-import json
 from collections.abc import AsyncIterator
 from typing import Any, Protocol
 
 import httpx
 
+from .cache import sse
 from .config import load_env
 from .fingerprint import estimate_prompt_tokens, message_text
 from .pricing import lookup
@@ -55,11 +55,6 @@ class Provider(Protocol):
     async def chat(self, body: dict[str, Any], headers: dict[str, str]) -> ProviderResult: ...
 
     async def stream(self, body: dict[str, Any], headers: dict[str, str]) -> StreamOpen: ...
-
-
-def sse(obj: dict[str, Any] | str) -> bytes:
-    data = obj if isinstance(obj, str) else json.dumps(obj)
-    return f"data: {data}\n\n".encode()
 
 
 _LOREM = (
@@ -182,6 +177,11 @@ class OpenAICompatibleProvider:
         self.base_url = (base_url or os.environ.get("UPSTREAM_BASE_URL", "https://api.openai.com/v1")).rstrip("/")
         self.api_key = api_key or os.environ.get("UPSTREAM_API_KEY") or os.environ.get("OPENAI_API_KEY")
         self.timeout = timeout
+
+    @property
+    def uses_caller_key(self) -> bool:
+        """True when requests are authorized (and billed) with each caller's own key."""
+        return not self.api_key
 
     def _headers(self, headers: dict[str, str]) -> dict[str, str]:
         # Use the server's key if it has one, otherwise pass the caller's key through.

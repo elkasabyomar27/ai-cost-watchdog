@@ -65,5 +65,40 @@ def test_hosted_app_renders_without_keys_or_network(demo_env, monkeypatch):
     assert not at.exception, [e.value for e in at.exception]
     assert "Live demo" in at.info[0].value
     headers = [h.value for h in at.subheader]
-    assert {"Budgets", "Spend per day", "Waste finder"} <= set(headers)
+    assert {"Budgets", "Spend per day", "Money saved", "Waste finder"} <= set(headers)
+    saved = next(m for m in at.metric if m.label == "Money saved")
+    assert float(saved.value.lstrip("$")) > 0
     assert list(demo_env.glob("watchdog-demo-*.db"))
+
+
+def test_demo_log_from_an_older_version_is_replaced(demo_env):
+    now = datetime(2026, 12, 19, 15, tzinfo=timezone.utc)
+    path = hosted.demo_db_path(now, demo_env)
+    db.clear(path)  # an empty log without the version mark, as an earlier release would leave
+    hosted.prepare(now, demo_env)
+    assert not db.saved_calls(db.load_calls(path)).empty
+
+
+def test_visitors_arriving_together_share_one_seeding(demo_env, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    seeded = []
+    real = hosted.generate
+    monkeypatch.setattr(hosted, "generate", lambda days, seed: seeded.append(1) or real(2, seed))
+    now = datetime(2026, 12, 19, 15, tzinfo=timezone.utc)
+    with ThreadPoolExecutor(4) as pool:
+        paths = list(pool.map(lambda _: hosted.prepare(now, demo_env), range(4)))
+    assert len(set(paths)) == 1 and len(seeded) == 1
+
+
+def test_dashboard_without_savings_says_how_to_switch_it_on(temp_db, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    from cost_watchdog.proxy import build_record
+
+    monkeypatch.setenv("WATCHDOG_DEMO", "0")
+    db.insert_call(build_record(body={"model": "gpt-4o", "messages": []}, provider="mock", model="gpt-4o",
+                                feature="f", input_tokens=10, output_tokens=10, latency_ms=1))
+    at = AppTest.from_file(str(ROOT / "dashboard" / "app.py"), default_timeout=120).run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert any("autosave.example.toml" in i.value for i in at.info)

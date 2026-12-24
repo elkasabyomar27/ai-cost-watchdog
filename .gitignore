@@ -8,6 +8,7 @@ venv/
 .env
 .streamlit/secrets.toml
 /budgets.toml
+/autosave.toml
 .coverage
 htmlcov/
 realworld/data/

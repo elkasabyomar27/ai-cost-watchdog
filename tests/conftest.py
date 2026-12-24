@@ -20,3 +20,11 @@ def no_budgets(tmp_path, monkeypatch):
     monkeypatch.setenv("BUDGETS_FILE", str(path))
     monkeypatch.delenv("BUDGET_WEBHOOK_URL", raising=False)
     return path
+
+
+@pytest.fixture(autouse=True)
+def autosave_file(tmp_path, monkeypatch):
+    """Keep a real autosave.toml in the repo from affecting tests. Write to it to switch auto-save on."""
+    path = tmp_path / "autosave.toml"
+    monkeypatch.setenv("AUTOSAVE_FILE", str(path))
+    return path

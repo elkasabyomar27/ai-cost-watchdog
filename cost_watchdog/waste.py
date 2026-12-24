@@ -45,7 +45,9 @@ COLUMNS = list(Finding.__dataclass_fields__)
 
 
 def _ok_calls(df: pd.DataFrame) -> pd.DataFrame:
-    return df[df["status"] == "ok"] if "status" in df else df
+    """Successful calls the provider was paid for; cached answers cost nothing, so they waste nothing."""
+    calls = df[df["status"] == "ok"] if "status" in df else df
+    return calls[calls["saved_by"] != "cache"] if "saved_by" in calls else calls
 
 
 def _duplicate_mask(calls: pd.DataFrame) -> pd.Series:
@@ -127,7 +129,8 @@ def easy_request_on_expensive_model(df: pd.DataFrame) -> list[Finding]:
                     f"Route these to {alt}. Short prompts with short answers (classification, "
                     f"extraction, yes/no, rewording) rarely need {model}. Spot-check a sample "
                     f"of outputs on {alt} first, then switch, or add a router that sends only "
-                    f"long or hard requests to {model}."
+                    f"long or hard requests to {model}. Auto-save's `route` setting does this for calls "
+                    f"with a max_tokens of {EASY_MAX_OUTPUT_TOKENS} or less."
                 ),
                 example=str(group["prompt_preview"].iloc[-1]),
             )
@@ -151,7 +154,8 @@ def duplicate_calls(df: pd.DataFrame) -> list[Finding]:
                 est_wasted_usd=float(group["cost_usd"].sum()),
                 suggestion=(
                     "Cache responses keyed on the full request (model + messages + "
-                    "parameters), e.g. an in-memory LRU or Redis with a TTL. Identical "
+                    "parameters): switch on auto-save's `cache` setting for this feature, or "
+                    "use your own cache with a TTL. Identical "
                     "requests were sent again within "
                     f"{int(DUPLICATE_WINDOW.total_seconds() // 60)} minutes; each repeat "
                     "paid full price for an answer you already had. Also check for retry "

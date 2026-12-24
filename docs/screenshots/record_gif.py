@@ -41,7 +41,7 @@ def main_scroll_y(page: Page) -> float:
 def glide_to(page: Page, text: str, steps: int = 8, hold_ms: int = 1800) -> None:
     """Scroll smoothly so the heading `text` sits near the top, then hold."""
     start = main_scroll_y(page)
-    box = page.get_by_text(text, exact=True).first.bounding_box()
+    box = page.get_by_role("heading", name=text, exact=True).first.bounding_box()
     target = start + box["y"] - 70
     for i in range(1, steps + 1):
         scroll_main(page, start + (target - start) * (1 - (1 - i / steps) ** 2))  # ease-out
@@ -57,11 +57,13 @@ def main() -> None:
         page = browser.new_page(viewport=VIEW, device_scale_factor=1)
         page.goto(URL, timeout=90000)
         page.get_by_text("Most expensive prompts").wait_for(timeout=90000)
-        page.wait_for_timeout(3500)  # let the charts draw
+        page.wait_for_function("document.querySelectorAll('.js-plotly-plot:has(.bars)').length >= 5", timeout=30000)
+        page.wait_for_timeout(1500)  # let the charts draw
 
         shot(page, 2200)  # KPIs and budgets
         glide_to(page, "Spend per day")
         glide_to(page, "Spend per model", hold_ms=1500)
+        glide_to(page, "Money saved", hold_ms=2200)
         glide_to(page, "Waste finder", hold_ms=2600)
 
         # Filter to one feature and show the charts react.

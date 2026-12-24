@@ -16,7 +16,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cost_watchdog import budgets, db  # noqa: E402
+from cost_watchdog import autosave, budgets, db  # noqa: E402
 from cost_watchdog.waste import find_waste  # noqa: E402
 from demo import hosted  # noqa: E402
 
@@ -67,6 +67,10 @@ def style(fig, height=340):
     return fig
 
 
+SAVED_LABELS = {autosave.CACHE: "Answered from cache", autosave.REROUTE: "Sent to a cheaper model"}
+SAVED_COLORS = {"Answered from cache": SERIES[2], "Sent to a cheaper model": SERIES[6]}
+
+
 def usd(x: float) -> str:
     return f"${x:,.2f}" if abs(x) >= 1 else f"${x:,.4f}"
 
@@ -77,7 +81,8 @@ st.title("AI cost watchdog")
 if DEMO:
     st.info(
         f"**Live demo.** Two weeks of simulated traffic from a pretend product with five AI features, "
-        f"three of them wasteful on purpose. No real model is called and no API key is used. "
+        f"three of them wasteful on purpose. Auto-save was switched on for two of those a few days ago, "
+        f"so you can see the waste and what fixing it saved. No real model is called and no API key is used. "
         f"[Source and setup on GitHub]({REPO_URL})."
     )
     st.caption("Every call through the proxy, priced. Data: generated demo log, refreshed daily.")
@@ -121,9 +126,10 @@ if view.empty:
 
 feature_colors = color_map(list(df["feature"].unique()))
 waste = find_waste(view)
+saved = db.saved_calls(view)
 
 # ---- KPI row ----
-k1, k2, k3, k4, k5 = st.columns(5)
+k1, k2, k3, k4, k5, k6 = st.columns(6)
 n_days = max(1, (view["ts"].max() - view["ts"].min()).days + 1)
 k1.metric("Total spend", usd(view["cost_usd"].sum()))
 k2.metric("Calls", f"{len(view):,}")
@@ -137,6 +143,16 @@ k5.metric(
     delta_color="off",
     delta_arrow="off",
     help="Sum of the waste finder's estimates below.",
+)
+saved_usd = saved["saved_usd"].sum()
+without_autosave = view["cost_usd"].sum() + saved_usd
+k6.metric(
+    "Money saved",
+    usd(saved_usd),
+    f"{saved_usd / without_autosave:.0%} off the bill" if saved_usd else None,
+    delta_color="off",
+    delta_arrow="off",
+    help="What auto-save avoided: cached answers and calls sent to a cheaper model.",
 )
 
 # ---- Budgets (current UTC day/month, independent of the filters above) ----
@@ -215,6 +231,47 @@ with right:
     fig.update_yaxes(gridcolor="rgba(0,0,0,0)")
     st.plotly_chart(style(fig, 300), width="stretch", key="by_feature")
 
+# ---- Money saved ----
+st.subheader("Money saved")
+if saved.empty:
+    st.info(
+        "Auto-save hasn't saved anything in this range. To switch it on for a feature, copy "
+        "`autosave.example.toml` to `autosave.toml`. The proxy picks it up without a restart."
+    )
+else:
+    saved = saved.assign(how=saved["saved_by"].map(SAVED_LABELS),
+                         day=saved["ts"].dt.floor("D").dt.tz_localize(None))
+    hits, moved = (saved["saved_by"] == autosave.CACHE).sum(), (saved["saved_by"] == autosave.REROUTE).sum()
+    st.caption(
+        f"{usd(saved_usd)} saved: {hits:,} calls answered from cache and {moved:,} sent to a cheaper model. "
+        "Compared with the requested model's price for the same tokens.".replace("$", "\\$")
+    )
+    saved_daily = saved.groupby(["day", "how"], as_index=False)["saved_usd"].sum()
+    saved_features = saved.groupby(["feature", "how"], as_index=False).agg(
+        saved_usd=("saved_usd", "sum"), calls=("id", "size"))
+    left, right = st.columns(2)
+    with left:
+        st.markdown("**Per day**")
+        fig = px.bar(saved_daily, x="day", y="saved_usd", color="how", color_discrete_map=SAVED_COLORS,
+                     category_orders={"how": list(SAVED_COLORS)})
+        fig.update_traces(hovertemplate="%{x|%b %d}<br>%{fullData.name}: $%{y:.4f}<extra></extra>",
+                          marker_line_color="white", marker_line_width=1)
+        fig.update_yaxes(tickprefix="$")
+        fig.update_xaxes(tickformat="%b %d", dtick=86_400_000 if saved_daily["day"].nunique() <= 10 else None)
+        st.plotly_chart(style(fig, 300), width="stretch", key="saved_daily")
+    with right:
+        st.markdown("**Per feature**")
+        fig = px.bar(saved_features, x="saved_usd", y="feature", color="how", orientation="h", text="saved_usd",
+                     color_discrete_map=SAVED_COLORS, category_orders={"how": list(SAVED_COLORS)},
+                     custom_data=["calls"])
+        fig.update_traces(texttemplate="$%{x:.4f}", textposition="outside", cliponaxis=False,
+                          hovertemplate="<b>%{y}</b><br>%{fullData.name}: $%{x:.4f}<br>"
+                                        "%{customdata[0]:,} calls<extra></extra>")
+        fig.update_layout(barmode="group")  # stacked bars would hide the labels of a feature using both
+        fig.update_xaxes(tickprefix="$", showgrid=True, gridcolor="rgba(128,128,128,0.15)")
+        fig.update_yaxes(gridcolor="rgba(0,0,0,0)")
+        st.plotly_chart(style(fig, 300), width="stretch", key="saved_by_feature")
+
 # ---- Waste finder ----
 st.subheader("Waste finder")
 if waste.empty:
@@ -250,8 +307,12 @@ st.dataframe(
     },
 )
 
-with st.expander("Data tables (spend per day, model, feature)"):
+with st.expander("Data tables (spend per day, model, feature, and money saved)"):
     st.dataframe(daily.pivot(index="day", columns="feature", values="cost_usd").fillna(0).round(4),
                  width="stretch")
     st.dataframe(by_model.sort_values("cost_usd", ascending=False), hide_index=True, width="stretch")
     st.dataframe(by_feature.sort_values("cost_usd", ascending=False), hide_index=True, width="stretch")
+    if not saved.empty:
+        st.dataframe(saved_daily.pivot(index="day", columns="how", values="saved_usd").fillna(0).round(4),
+                     width="stretch")
+        st.dataframe(saved_features.sort_values("saved_usd", ascending=False), hide_index=True, width="stretch")

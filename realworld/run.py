@@ -204,7 +204,8 @@ class Runner:
 # ---------------------------------------------------------------- run
 
 def start_proxy() -> subprocess.Popen:
-    env = {**os.environ, "WATCHDOG_PROVIDER": "groq", "WATCHDOG_DB": str(DB), "BUDGETS_FILE": str(BUDGETS)}
+    env = {**os.environ, "WATCHDOG_PROVIDER": "groq", "WATCHDOG_DB": str(DB), "BUDGETS_FILE": str(BUDGETS),
+           "AUTOSAVE_FILE": str(HERE / "autosave.off")}  # no such file: this run measures waste, so nothing is auto-saved
     env.pop("BUDGET_WEBHOOK_URL", None)  # alerts go to the proxy's log only
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "cost_watchdog.proxy:app", "--port", str(PORT), "--log-level", "warning"],
